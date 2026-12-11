@@ -7,7 +7,7 @@ Vault home for the **Rust OS** project (general-purpose ambition; QEMU teaching 
 - Branch: `main` → https://github.com/jdnitrap/rust-os (public).
 - Not under `~/github-projects/` (vault is the working tree).
 - Continuity in-repo: `README2.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/milestones.md`
-- Vault markdown notes in this folder sit **beside** the clone (not inside the git tree), like notes around flakebasic under `Nixos/Flakes/`.
+- Vault markdown notes in this folder sit **beside** the clone for Obsidian; they are also mirrored in-repo at `rust-os/docs/obsidian/` and on GitHub.
 
 ## Notes in this folder
 - [[RustOS/Workflow|Workflow]] — Claude codes/runs; Grok reviews and briefs
