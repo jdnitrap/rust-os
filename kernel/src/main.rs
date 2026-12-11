@@ -92,11 +92,11 @@ struct Gdt {
 static GDT: Gdt = Gdt {
     null: 0x0000000000000000,
     code: 0x00209a0000000000,  // 64-bit code
-    data: 0x0000920000000000,  // data
+    data: 0x00CF92000000FFFF,  // flat data
 };
 
 fn load_gdt() {
-    // Attempt 4: lgdt (virtual base) + ds/es/ss reload only; no CS reload
+    // Attempt 5: lgdt (virtual base) + ds/es/ss reload, flat data desc; no CS reload
     let virt_addr = &GDT as *const Gdt as usize;
 
     let gdtr = Gdtr {

@@ -6,13 +6,13 @@ Goal: load a flat GDT, reload segments, print `[GDT]` on COM1 without breaking s
 
 | # | Hypothesis | Result | Log | Notes |
 |---|------------|--------|-----|-------|
-| 1 | Minimal flat GDT + lgdt + segment reload; print `[GDT]`; rename happy-path PANIC→HALT | **✗ FAIL** | phase5-attempt1-{build,qemu}.log | GDT load causes triple-fault/reset loop. Kernel repeats [BOOT]/version/HALT without reaching [GDT]. Likely higher-half virtual GDTR.base; only ds/es/ss reloaded. |
-| 2 | Physical/LMA GDTR.base (+ CS reload if needed); print `[GDT]` | **✗ FAIL** | phase5-attempt2-{build,qemu}.log | Same reset loop as Attempt 1. GDTR.base = phys (virt - 0xffffffff80000000); retfq CS reload. Issue persists. GRUB long-mode context may not tolerate arbitrary GDT reloads; lgdt/segment changes may require paging/IDT setup or different approach. |
-| 3 | `lgdt` only (virtual GDTR.base); **no** segment reloads; print `[GDT]` | **✓ PASS** | phase5-attempt3-{build,qemu}.log | Serial: [BOOT], RUST OS v0.1.0, HALT, [GDT], no reset loop. lgdt with virtual base is fine; the reset in A1/A2 came from the segment reloads (ds/es/ss, CS retfq). Note: QEMU run outside nix shell (nix-shell qemu hit glibc mismatch; see phase5-attempt3-qemu-nixshell-glibc-fail.log), same args, same ISO. |
-| 4 | After working `lgdt`, reload **only** ds/es/ss (`0x10`); **no** CS/`retfq` | IN PROGRESS | | |
-| 5 | | | | |
+| 1 | Minimal flat GDT + lgdt + segment reload; print `[GDT]`; rename happy-path PANIC→HALT | **✗ FAIL** | phase5-attempt1-{build,qemu}.log | Reset loop before [GDT]. Virtual GDTR.base + ds/es/ss. |
+| 2 | Physical/LMA GDTR.base (+ CS reload if needed); print `[GDT]` | **✗ FAIL** | phase5-attempt2-{build,qemu}.log | Physical base + retfq CS; still reset loop. |
+| 3 | `lgdt` only (virtual GDTR.base); **no** segment reloads; print `[GDT]` | **✓ PASS** | phase5-attempt3-{build,qemu}.log | Serial: [BOOT], version, HALT, [GDT]. lgdt alone is fine. |
+| 4 | After working `lgdt`, reload **only** ds/es/ss (`0x10`); **no** CS/`retfq` | **✗ FAIL** | phase5-attempt4-{build,qemu}.log | ds/es/ss reload alone resets before [GDT]. Data desc was `0x0000920000000000` (limit 0). |
+| 5 | Change data desc to flat `0x00CF92000000FFFF`; keep lgdt + ds/es/ss; no CS | **✗ FAIL** | phase5-attempt5-{build,qemu}.log | Same reset loop; never [GDT]. Flat data desc did not fix ds/es/ss reload. Host qemu used (nix-shell glibc mismatch). Phase 5 cap (5) reached. |
 
-**Attempts used:** 3 (Attempt 4 starting)  
-**Remaining:** 2  
+**Attempts used:** 5 (cap reached)  
+**Remaining:** 0
 
-Rails: one hypothesis per attempt; build in `/home/John/rust-os-build`; vault commit only; Grok pushes; protect `docs/obsidian/`; full logs (no head/tail).
+Rails: one hypothesis per attempt; build in `/home/John/rust-os-build`; vault commit only; Grok pushes; protect `docs/obsidian/`; full logs (no head/tail). Methodical — stop after each attempt.
