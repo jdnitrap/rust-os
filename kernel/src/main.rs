@@ -16,6 +16,8 @@ pub extern "C" fn _start() -> ! {
     com1_write_string("RUST OS v0.1.0\n");
     com1_write_string("PANIC\n");
 
+    vga_write_str(0, 0, "RUST OS v0.1.0");
+
     loop {
         unsafe {
             core::arch::asm!("hlt", options(nomem, nostack, preserves_flags));
@@ -58,6 +60,17 @@ unsafe fn inb(port: u16) -> u8 {
     let val: u8;
     core::arch::asm!("in al, dx", in("dx") port, out("al") val, options(nomem, nostack, preserves_flags));
     val
+}
+
+fn vga_write_str(row: usize, col: usize, s: &str) {
+    let vga_buffer = 0xb8000 as *mut u8;
+    let offset = (row * 80 + col) * 2;
+    for (i, &byte) in s.as_bytes().iter().enumerate() {
+        unsafe {
+            *vga_buffer.add(offset + i * 2) = byte;        // character
+            *vga_buffer.add(offset + i * 2 + 1) = 0x0F;    // attribute (white on black)
+        }
+    }
 }
 
 #[panic_handler]
