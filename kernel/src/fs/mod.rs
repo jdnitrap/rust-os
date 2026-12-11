@@ -1,5 +1,6 @@
 use spin::Mutex;
 use lazy_static::lazy_static;
+use crate::println;
 
 /// Virtual inode representing a file or directory
 #[derive(Debug, Clone)]
@@ -124,7 +125,7 @@ impl VirtualFileSystem {
 
     /// Write to file (not implemented for ramfs)
     pub fn write(&self, fd: u32, _data: &[u8]) -> usize {
-        if fd as usize < 16 {
+        if (fd as usize) < 16 {
             if let Some(file) = &self.open_files[fd as usize] {
                 if file.read_only {
                     return 0;  // Error: file is read-only
@@ -136,7 +137,7 @@ impl VirtualFileSystem {
 
     /// Close open file
     pub fn close(&mut self, fd: u32) {
-        if fd as usize < 16 {
+        if (fd as usize) < 16 {
             self.open_files[fd as usize] = None;
         }
     }
@@ -151,28 +152,27 @@ lazy_static! {
 }
 
 pub fn init() {
-    if let Ok(mut vfs) = VFS.lock() {
-        // Register some test files
-        static BOOT_MSG: &[u8] = b"Rust OS v0.1.0 - Boot message from filesystem";
-        static README: &[u8] = b"This is a test README file stored in ramfs.";
+    let mut vfs = VFS.lock();
+    // Register some test files
+    static BOOT_MSG: &[u8] = b"Rust OS v0.1.0 - Boot message from filesystem";
+    static README: &[u8] = b"This is a test README file stored in ramfs.";
 
-        vfs.add_file("boot.txt", BOOT_MSG);
-        vfs.add_file("readme.txt", README);
-    }
+    vfs.add_file("boot.txt", BOOT_MSG);
+    vfs.add_file("readme.txt", README);
 
     println!("[M7] Virtual File System initialized (ramfs)");
 }
 
 pub fn open_file(path: &str) -> Option<u32> {
-    VFS.try_lock().ok()?.open(path)
+    VFS.try_lock()?.open(path)
 }
 
 pub fn read_file(fd: u32, buf: &mut [u8]) -> usize {
-    VFS.try_lock().ok().map(|mut vfs| vfs.read(fd, buf)).unwrap_or(0)
+    VFS.try_lock().map(|mut vfs| vfs.read(fd, buf)).unwrap_or(0)
 }
 
 pub fn close_file(fd: u32) {
-    if let Ok(mut vfs) = VFS.try_lock() {
+    if let Some(mut vfs) = VFS.try_lock() {
         vfs.close(fd);
     }
 }

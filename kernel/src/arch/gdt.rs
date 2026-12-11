@@ -2,6 +2,7 @@ use x86_64::structures::gdt::{GlobalDescriptorTable, Descriptor};
 use x86_64::structures::tss::TaskStateSegment;
 use x86_64::VirtAddr;
 use lazy_static::lazy_static;
+use crate::println;
 
 pub const DOUBLE_FAULT_IST_INDEX: u16 = 0;
 
@@ -32,12 +33,13 @@ struct Selectors {
 }
 
 pub fn init_gdt() {
-    use x86_64::instructions::tables::load_gdt;
-    use x86_64::instructions::segmentation::Segment;
+    use x86_64::instructions::segmentation::{CS, Segment};
+    use x86_64::instructions::tables::load_tss;
 
-    load_gdt(&GDT.0);
+    GDT.0.load();
     unsafe {
-        x86_64::instructions::segmentation::set_cs(GDT.1.code_selector);
-        x86_64::instructions::tables::load_tss(GDT.1.tss_selector);
+        CS::set_reg(GDT.1.code_selector);
+        load_tss(GDT.1.tss_selector);
     }
+    println!("[M1] GDT + TSS loaded");
 }

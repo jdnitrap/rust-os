@@ -6,16 +6,14 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-bootloader = { version = "0.9", features = ["map_physical_memory"] }
+bootloader = { version = "0.9.23", features = ["map_physical_memory"] }
 x86_64 = "0.14"
 uart_16550 = "0.3"
 spin = "0.9"
-volatile = "0.5"
-lazy_static = "1.4"
+volatile = "0.2.7"
+lazy_static = { version = "1.4", features = ["spin_no_std"] }
 pc-keyboard = "0.7"
 pic8259 = "0.10"
-acpi = "5.0"
-aml = "0.16"
 virtio-drivers = "0.4"
 
 [package.metadata.bootimage]
@@ -24,7 +22,9 @@ run-command = ["qemu-system-x86_64", "-drive", "format=raw,file={}", "-serial", 
 [profile.dev]
 opt-level = 0
 debug = true
+panic = "abort"
 
 [profile.release]
 opt-level = 3
 debug = false
+panic = "abort"

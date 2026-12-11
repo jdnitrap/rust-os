@@ -20,7 +20,7 @@ This system (NixOS) has specific limitations:
 **Fastest way to build and prove M1 boot:**
 
 ```bash
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 
 # Option 1: If you have Rust installed elsewhere
 rustup target add x86_64-unknown-none
@@ -28,7 +28,7 @@ cargo build --package kernel --target x86_64-unknown-none --release
 ./scripts/run-qemu.sh
 
 # Option 2: On a standard Linux system (not NixOS)
-git clone /home/John/github-projects/rust-os
+git clone /home/John/Sync Obsidian/RustOS/rust-os
 cd rust-os
 cargo build --package kernel --target x86_64-unknown-none --release
 ./scripts/run-qemu.sh

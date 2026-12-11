@@ -1,3 +1,5 @@
+use crate::println;
+
 pub struct VirtIODevice;
 
 impl VirtIODevice {

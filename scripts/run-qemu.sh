@@ -1,36 +1,29 @@
 #!/bin/bash
-
-set -e
+# Bootloader 0.9 needs a bootimage disk, not qemu -kernel on the ELF.
+set -euo pipefail
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$SCRIPT_DIR/.."
-
 cd "$PROJECT_ROOT"
 
-echo "=== Building Teaching Rust OS ==="
+BOOTIMAGE="target/x86_64-unknown-none/release/bootimage-kernel.bin"
 
-# Build bootloader and kernel
-cargo build --package kernel --target x86_64-unknown-none --release
+echo "=== Building bootimage (bootloader 0.9) ==="
+cargo bootimage --release -p kernel
 
-echo "Build complete!"
-
-# Check if QEMU is available
-if ! command -v qemu-system-x86_64 &> /dev/null; then
-    echo "QEMU x86_64 not found. Install with: sudo apt-get install qemu-system-x86"
+if [[ ! -f "$BOOTIMAGE" ]]; then
+    echo "Missing $BOOTIMAGE after cargo bootimage" >&2
     exit 1
 fi
 
-echo "=== Launching QEMU ==="
+if ! command -v qemu-system-x86_64 >/dev/null; then
+    echo "qemu-system-x86_64 not found on PATH" >&2
+    exit 1
+fi
 
-# Create disk directory if needed
-mkdir -p target/disk
-
-# Run QEMU with the kernel
-qemu-system-x86_64 \
-    -kernel target/x86_64-unknown-none/release/kernel \
+echo "=== Launching QEMU (serial stdio) ==="
+exec qemu-system-x86_64 \
+    -drive "format=raw,file=${BOOTIMAGE}" \
     -serial stdio \
-    -m 256 \
-    -d cpu_reset \
-    -nographic
-
-echo "QEMU exited"
+    -display none \
+    -m 256

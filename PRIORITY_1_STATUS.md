@@ -68,13 +68,13 @@ dbf2649   — Initial M0+M1 scaffold
 
 **Option A: Fix nix-shell** (Preferred)
 ```bash
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 nix-shell shell.nix --run "rustup default nightly && rustup target add x86_64-unknown-none && cargo build --package kernel --target x86_64-unknown-none --release"
 ```
 
 **Option B: Use Docker**
 ```bash
-docker run -it --rm -v /home/John/github-projects/rust-os:/workspace rust:latest bash
+docker run -it --rm -v /home/John/Sync Obsidian/RustOS/rust-os:/workspace rust:latest bash
 cd /workspace
 rustup target add x86_64-unknown-none
 cargo build --package kernel --target x86_64-unknown-none --release

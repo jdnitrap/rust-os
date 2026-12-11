@@ -154,7 +154,7 @@ Nix provides cargo/rustc, but needs proper configuration to include x86_64-unkno
 nix-shell -p cargo rustc --run "cargo build --package kernel --target x86_64-unknown-none --release"
 
 # Option 2: Docker
-docker run -v /home/John/github-projects/rust-os:/workspace rust bash -c "cd /workspace && cargo build ..."
+docker run -v /home/John/Sync Obsidian/RustOS/rust-os:/workspace rust bash -c "cd /workspace && cargo build ..."
 
 # Option 3: Manual nix-shell with rustup inside
 nix-shell -p cargo rustc --run "rustup target add x86_64-unknown-none && cargo build ..."
@@ -252,7 +252,7 @@ Interrupt-driven kernel ready.
 ## Repository State
 
 ```
-/home/John/github-projects/rust-os/
+/home/John/Sync Obsidian/RustOS/rust-os/
 
 ✓ Cargo workspace configured
 ✓ Kernel crate with M0-M7 code (1,500 lines)

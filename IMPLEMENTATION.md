@@ -384,7 +384,7 @@ boot.txt contents: Hello, persistent storage!
 #!/bin/bash
 set -e
 
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 
 # Build
 nix-shell shell.nix --run "cargo build --package kernel --target x86_64-unknown-none --release"

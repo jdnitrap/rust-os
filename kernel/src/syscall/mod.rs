@@ -1,3 +1,5 @@
+use crate::println;
+
 /// Syscall numbers (x86_64 System V ABI convention)
 pub const SYSCALL_PRINT: u64 = 1;      // print(message_ptr, len) → len
 pub const SYSCALL_READ: u64 = 2;       // read(fd, buf_ptr, len) → bytes_read
@@ -23,7 +25,7 @@ pub fn handle(id: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, _arg5: u64) -
         SYSCALL_CLOSE => syscall_close(arg1 as u32),
         SYSCALL_EXIT => syscall_exit(arg1 as i32),
         _ => {
-            eprintln!("[SYSCALL] Unknown syscall: {}", id);
+            println!("[SYSCALL] Unknown syscall: {}", id);
             (-1i64) as u64  // Error
         }
     }
