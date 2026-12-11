@@ -1,0 +1,12 @@
+target/
+Cargo.lock
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode
+*.iso
+*.img
+*.bin
+disk.img
+target/disk

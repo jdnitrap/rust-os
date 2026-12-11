@@ -1,0 +1,27 @@
+[package]
+name = "kernel"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+bootloader = { version = "0.9", features = ["map_physical_memory"] }
+x86_64 = "0.14"
+uart_16550 = "0.3"
+spin = "0.9"
+volatile = "0.5"
+lazy_static = "1.4"
+pc-keyboard = "0.7"
+pic8259 = "0.10"
+acpi = "5.0"
+aml = "0.16"
+virtio-drivers = "0.4"
+
+[profile.dev]
+opt-level = 0
+debug = true
+
+[profile.release]
+opt-level = 3
+debug = false
