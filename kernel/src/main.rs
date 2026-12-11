@@ -1,15 +1,13 @@
 #![no_std]
 #![no_main]
 
-core::arch::global_asm!(
-    r#"
-    .section .multiboot, "a"
-    .align 4
-    .long 0x1badb002
-    .long 0
-    .long (-(0x1badb002))
-    "#
-);
+#[link_section = ".multiboot"]
+#[used]
+static MULTIBOOT_HEADER: [u32; 3] = [
+    0x1badb002,                    // magic
+    0,                             // flags
+    0x1badb002u32.wrapping_neg(),  // checksum
+];
 
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
