@@ -23,16 +23,10 @@ Do not assume he remembers podman thrash, panic_abort, path spaces, or prior QEM
 - Claude follows the current Grok/John brief only. **No drifting** unless explicitly guided.
 - All work must stay **traceable and trackable** (flake pin, deps, attempts table, QEMU logs, vault/GitHub). That rule itself is not optional and must not be drifted from.
 
-## Commits and push (ENFORCED — part of trackability)
-- After each **completed attempt** (pass, fail, or blocker), **Claude commits** on `main` in `/home/John/Sync Obsidian/RustOS/rust-os` with phase/attempt/outcome in the message.
-- Sync from `/home/John/rust-os-build` into the vault clone before committing (exclude `target/`, images, ISOs).
-- Update `docs/obsidian/` attempt tables in the same commit.
-- **Claude must NOT `git push`.** Only **Grok** pushes to `origin` (`jdnitrap/rust-os`) when John wants the remote updated.
-- No silent multi-hour work that only lives under `rust-os-build`.
-
 ## Done means evidence
 - No “production-ready” / “100% complete” without a pasted **QEMU serial** transcript in-repo (and mirrored here under Status).
-- Prefer real QEMU transcripts over trusting Claude’s summary.
+- Prefer `bootimage` + serial over trusting Claude’s summary.
+- Local git OK; **no push** / no GitHub remote until John asks.
 
 ## Build and QEMU
 - **Claude** edits, builds (`nix develop` + `cargo bootimage`), **and runs QEMU** (capture with `tee` / timeout). John asked for this so he doesn’t have to run QEMU by hand.

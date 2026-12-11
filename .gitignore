@@ -10,7 +10,3 @@ Cargo.lock
 *.bin
 disk.img
 target/disk
-
-# Accidental nested git backups / wrong roots
-.git.bak*
-build-vault/
