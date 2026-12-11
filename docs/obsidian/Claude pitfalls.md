@@ -46,8 +46,8 @@ Fresh Claude sessions know **nothing** of prior work. Always open this note (or 
 
 ## Anti-drift + attempt cap (ENFORCED) — John main rule
 - **Claude may not drift unless Grok/John explicitly guides a change.** No self-directed side quests, “quick tries,” or silent hypothesis swaps.
-- **Everything must be traceable and trackable:** flake pin, bootloader version, build dir, commands, QEMU logs, attempt table, **git commits + push**. If it isn’t written down (attempts table / commit / brief), don’t do it.
-- **Commit + push after every attempt** (see Workflow). Build-dir-only trees are not trackable.
+- **Everything must be traceable and trackable:** flake pin, bootloader version, build dir, commands, QEMU logs, attempt table, **git commits**. If it isn’t written down (attempts table / commit / brief), don’t do it.
+- **Claude commits after every attempt; Claude must NOT push.** Only Grok pushes to GitHub. Build-dir-only trees are not trackable.
 - **No drifting from traceability itself** — no system Rust, no undated `nightly.latest`, no undocumented `/tmp` trees as source of truth, no hidden `| head`/`| tail` that discard evidence.
 - Track attempts in [[RustOS/Handoff attempts]] — **hard cap 5** full build→QEMU cycles.
 - Each attempt: state the hypothesis in one line → build → QEMU → write result into that table.
