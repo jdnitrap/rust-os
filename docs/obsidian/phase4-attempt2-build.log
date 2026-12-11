@@ -1,0 +1,5 @@
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+package:   /home/John/rust-os-build/kernel/Cargo.toml
+workspace: /home/John/rust-os-build/Cargo.toml
+   Compiling kernel v0.1.0 (/home/John/rust-os-build/kernel)
+    Finished `release` profile [optimized] target(s) in 0.20s
