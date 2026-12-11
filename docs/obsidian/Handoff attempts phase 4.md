@@ -8,11 +8,11 @@ Goal: keep GRUB path; grow serial output one step at a time.
 |---|------------|--------|-----|-------|
 | 1 | After `[BOOT]`, print `RUST OS v0.1.0` on COM1; no other modules | **✓ PASS** | phase4-attempt1-{build,qemu}.log | Serial shows both `[BOOT]` and `RUST OS v0.1.0`. Multiboot1 header retained. Single-line code change to main.rs. |
 | 2 | Wire `panic_handler` to print `PANIC` on COM1; trigger `panic!` after banner | **✗ FAIL** | phase4-attempt2-{build,qemu}.log | REGRESSION: `panic!()` path breaks all COM1 output (serial shows only NUL bytes). Multiboot1 magic still present at ELF 0x1000. Binary lacks ASCII PANIC bytes. Issue: panic!() macro incompatible with bare-metal startup context. |
-| 3 | | | | |
+| 3 | After banner, `com1_write_string("PANIC\n")` + hlt; **no** `panic!` in `_start` | **✓ PASS** | phase4-attempt3-{build,qemu}.log | Direct COM1 write (bypass panic macro). Serial shows all three lines: `[BOOT]`, `RUST OS v0.1.0`, `PANIC`. Multiboot1 intact. |
 | 4 | | | | |
 | 5 | | | | |
 
-**Attempts used:** 2  
-**Remaining:** 3  
+**Attempts used:** 3  
+**Remaining:** 2  
 
 Rails: one hypothesis per attempt; build in `/home/John/rust-os-build`; commit in vault only; Grok pushes; no Limine / bootloader 0.9 / rustup; full logs (no head/tail).

@@ -1,0 +1,13 @@
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+package:   /home/John/rust-os-build/kernel/Cargo.toml
+workspace: /home/John/rust-os-build/Cargo.toml
+   Compiling core v0.0.0 (/nix/store/l8z968w6nm966a957xgnxwwsj6dv8bax-rust-default-1.90.0-nightly-2025-08-01/lib/rustlib/src/rust/library/core)
+   Compiling compiler_builtins v0.1.160 (/nix/store/l8z968w6nm966a957xgnxwwsj6dv8bax-rust-default-1.90.0-nightly-2025-08-01/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling rustversion v1.0.23
+   Compiling volatile v0.4.6
+   Compiling bitflags v2.13.2
+   Compiling bit_field v0.10.4
+   Compiling x86_64 v0.14.13
+   Compiling limine v0.1.12
+   Compiling kernel v0.1.0 (/home/John/rust-os-build/kernel)
+    Finished `release` profile [optimized] target(s) in 28.55s
