@@ -11,6 +11,11 @@ SECTIONS
 {
     . = 0xffffffff80000000;
 
+    .multiboot : AT(ADDR(.multiboot) - 0xffffffff80000000)
+    {
+        *(.multiboot)
+    } :text
+
     .text ALIGN(0x1000) : AT(ADDR(.text) - 0xffffffff80000000)
     {
         *(.text .text.*)

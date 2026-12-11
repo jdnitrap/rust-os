@@ -1,12 +1,15 @@
 #![no_std]
 #![no_main]
 
-use limine::*;
-
-// Limine requests
-pub static BOOTLOADER_INFO: BootInfoRequest = BootInfoRequest::new(0);
-pub static HHDM_REQUEST: HhdmRequest = HhdmRequest::new(0);
-pub static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest::new(0);
+core::arch::global_asm!(
+    r#"
+    .section .multiboot, "a"
+    .align 4
+    .long 0x1badb002
+    .long 0
+    .long (-(0x1badb002))
+    "#
+);
 
 #[no_mangle]
 pub extern "C" fn _start() -> ! {

@@ -28,6 +28,7 @@
             limine
             xorriso
             mtools
+            grub2
           ];
 
           shellHook = ''

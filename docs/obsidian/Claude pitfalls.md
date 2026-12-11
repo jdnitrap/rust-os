@@ -42,11 +42,13 @@ Fresh Claude sessions know **nothing** of prior work. Always open this note (or 
 - Building under a path with **spaces**
 
 ## Current next focus
-ELF / `entry_point!` / bootloader handoff: verify `_start`+ELF entry, builtin target, then try 0.9 **without** `map_physical_memory` if still resetting. One change per rebuild. QEMU + `tee` every attempt.
+**Phase 3 — GRUB multiboot header.** Phase 2 closed 5/5. Prove multiboot magic in first 8KiB of ELF; match grub.cfg; vault-only git commits (Grok pushes). See Phase 3 GRUB multiboot.md.
+
 
 ## Anti-drift + attempt cap (ENFORCED) — John main rule
 - **Claude may not drift unless Grok/John explicitly guides a change.** No self-directed side quests, “quick tries,” or silent hypothesis swaps.
-- **Everything must be traceable and trackable:** flake pin, bootloader version, build dir, commands, QEMU logs, attempt table. If it isn’t written down (attempts table / commit / brief), don’t do it.
+- **Everything must be traceable and trackable:** flake pin, bootloader version, build dir, commands, QEMU logs, attempt table, **git commits**. If it isn’t written down (attempts table / commit / brief), don’t do it.
+- **Claude commits after every attempt; Claude must NOT push.** Only Grok pushes to GitHub. Build-dir-only trees are not trackable.
 - **No drifting from traceability itself** — no system Rust, no undated `nightly.latest`, no undocumented `/tmp` trees as source of truth, no hidden `| head`/`| tail` that discard evidence.
 - Track attempts in [[RustOS/Handoff attempts]] — **hard cap 5** full build→QEMU cycles.
 - Each attempt: state the hypothesis in one line → build → QEMU → write result into that table.
