@@ -14,12 +14,7 @@ pub extern "C" fn _start() -> ! {
     com1_init();
     com1_write_string("[BOOT]\n");
     com1_write_string("RUST OS v0.1.0\n");
-
-    loop {
-        unsafe {
-            core::arch::asm!("hlt", options(nomem, nostack, preserves_flags));
-        }
-    }
+    panic!("phase4-attempt2");
 }
 
 fn com1_init() {
@@ -61,6 +56,7 @@ unsafe fn inb(port: u16) -> u8 {
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
+    com1_write_string("PANIC\n");
     loop {
         unsafe { core::arch::asm!("hlt", options(nomem, nostack, preserves_flags)) }
     }
