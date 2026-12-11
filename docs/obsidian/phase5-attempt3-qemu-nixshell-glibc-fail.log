@@ -1,0 +1,3 @@
+qemu-system-x86_64: /nix/store/pf5avvvl4ssd6kylcvg2g23hcjp71h19-glibc-2.39-52/lib/libc.so.6: version `GLIBC_ABI_GNU2_TLS' not found (required by /nix/store/4anfh4wyg0bckkj4h29lda6n5v7kq6hh-alsa-lib-1.2.16.1/lib/libasound.so.2)
+qemu-system-x86_64: /nix/store/pf5avvvl4ssd6kylcvg2g23hcjp71h19-glibc-2.39-52/lib/libm.so.6: version `GLIBC_2.43' not found (required by /nix/store/4anfh4wyg0bckkj4h29lda6n5v7kq6hh-alsa-lib-1.2.16.1/lib/libasound.so.2)
+qemu-system-x86_64: /nix/store/pf5avvvl4ssd6kylcvg2g23hcjp71h19-glibc-2.39-52/lib/libc.so.6: version `GLIBC_ABI_DT_X86_64_PLT' not found (required by /nix/store/r3hvhzl5fxhrgn0rfy5g7rda17702pj4-glibc-2.44-57/lib/librt.so.1)
