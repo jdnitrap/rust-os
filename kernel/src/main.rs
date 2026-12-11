@@ -96,12 +96,13 @@ static GDT: Gdt = Gdt {
 };
 
 fn load_gdt() {
-    // Attempt 5: lgdt (virtual base) + ds/es/ss reload, flat data desc; no CS reload
+    // Phase 6 A1: lgdt (physical base) + ds/es/ss reload, flat data desc; no CS reload
     let virt_addr = &GDT as *const Gdt as usize;
+    let phys_addr = virt_addr - 0xffff_ffff_8000_0000;
 
     let gdtr = Gdtr {
         limit: 23,  // 3 entries * 8 bytes - 1
-        base: virt_addr as u64,
+        base: phys_addr as u64,
     };
 
     unsafe {
