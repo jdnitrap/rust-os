@@ -6,7 +6,7 @@
 
 ```bash
 # Clone the repository
-git clone /home/John/github-projects/rust-os
+git clone /home/John/Sync Obsidian/RustOS/rust-os
 cd rust-os
 
 # Install Rust with target support

@@ -1,66 +1,55 @@
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::NonNull;
 use spin::Mutex;
+use crate::println;
 
-pub struct LinkedListAllocator {
-    head: *mut Node,
+/// Simple bump heap for early boot. Not freed; enough for lazy_static / small allocs.
+pub struct BumpAllocator {
+    next: usize,
+    end: usize,
 }
 
-struct Node {
-    size: usize,
-    next: Option<&'static mut Node>,
-}
+unsafe impl Send for BumpAllocator {}
+unsafe impl Sync for BumpAllocator {}
 
-impl LinkedListAllocator {
-    pub const unsafe fn new() -> Self {
-        LinkedListAllocator { head: core::ptr::null_mut() }
+impl BumpAllocator {
+    pub const fn new() -> Self {
+        BumpAllocator { next: 0, end: 0 }
     }
 
-    pub unsafe fn init(&mut self, _heap_start: usize, _heap_size: usize) {
-        // Basic initialization - no-op for now
+    pub unsafe fn init(&mut self, heap_start: usize, heap_size: usize) {
+        self.next = heap_start;
+        self.end = heap_start + heap_size;
     }
 
     pub fn alloc(&mut self, layout: Layout) -> Result<NonNull<u8>, ()> {
-        let size = layout.size() + core::mem::size_of::<Node>();
-        let ptr = unsafe {
-            libc_alloc(size)
-        };
-        NonNull::new(ptr as *mut u8).ok_or(())
+        let alloc_start = align_up(self.next, layout.align());
+        let alloc_end = alloc_start.checked_add(layout.size()).ok_or(())?;
+        if alloc_end > self.end {
+            return Err(());
+        }
+        self.next = alloc_end;
+        NonNull::new(alloc_start as *mut u8).ok_or(())
     }
 
     pub unsafe fn dealloc(&mut self, _ptr: NonNull<u8>, _layout: Layout) {
-        // No-op
+        // bump allocator does not free
     }
 }
 
-unsafe fn libc_alloc(size: usize) -> *mut u8 {
-    // Simplified: allocate from a simple bump allocator in the kernel
-    static mut HEAP: [u8; 65536] = [0; 65536];
-    static mut HEAP_PTR: usize = 0;
-
-    if HEAP_PTR + size > HEAP.len() {
-        return core::ptr::null_mut();
-    }
-
-    let ptr = &mut HEAP[HEAP_PTR];
-    HEAP_PTR += size;
-    ptr as *mut u8
+fn align_up(addr: usize, align: usize) -> usize {
+    (addr + align - 1) & !(align - 1)
 }
 
-static mut ALLOCATOR: LinkedListAllocator = unsafe { LinkedListAllocator::new() };
+static mut HEAP_MEM: [u8; 64 * 1024] = [0; 64 * 1024];
 
-pub fn init() {
-    println!("Heap allocator initialized");
-}
+/// Newtype wrapper to allow GlobalAlloc implementation
+pub struct LockedBump(Mutex<BumpAllocator>);
 
-#[alloc_error_handler]
-fn alloc_error_handler(layout: Layout) -> ! {
-    panic!("allocation error: {:?}", layout)
-}
-
-unsafe impl GlobalAlloc for Mutex<LinkedListAllocator> {
+unsafe impl GlobalAlloc for LockedBump {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.lock()
+        self.0
+            .lock()
             .alloc(layout)
             .ok()
             .map(|nn| nn.as_ptr())
@@ -68,9 +57,18 @@ unsafe impl GlobalAlloc for Mutex<LinkedListAllocator> {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        self.lock().dealloc(NonNull::new_unchecked(ptr), layout)
+        self.0.lock().dealloc(NonNull::new_unchecked(ptr), layout)
     }
 }
 
 #[global_allocator]
-static GLOBAL_ALLOCATOR: Mutex<LinkedListAllocator> = Mutex::new(unsafe { LinkedListAllocator::new() });
+static ALLOCATOR: LockedBump = LockedBump(Mutex::new(BumpAllocator::new()));
+
+pub fn init() {
+    let heap_start = unsafe { HEAP_MEM.as_mut_ptr() as usize };
+    let heap_size = unsafe { HEAP_MEM.len() };
+    unsafe {
+        ALLOCATOR.0.lock().init(heap_start, heap_size);
+    }
+    println!("Heap allocator initialized ({} KiB bump)", heap_size / 1024);
+}

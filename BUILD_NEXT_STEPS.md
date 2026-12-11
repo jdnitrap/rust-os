@@ -26,7 +26,7 @@ This is because nix-shell provides cargo/rustc, but the x86_64-unknown-none targ
 If you have Rust installed on the host system (not NixOS-managed):
 
 ```bash
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 
 # Check if you have rustup
 rustup default nightly
@@ -61,7 +61,7 @@ ENTRYPOINT ["/bin/bash"]
 EOF
 
 # Run build inside container
-docker run -it --rm -v /home/John/github-projects/rust-os:/workspace rust-os
+docker run -it --rm -v /home/John/Sync Obsidian/RustOS/rust-os:/workspace rust-os
 # Inside container:
 cargo build --package kernel --target x86_64-unknown-none --release
 ./scripts/run-qemu.sh
@@ -106,7 +106,7 @@ nix-shell shell-with-target.nix --run "cargo build --package kernel --target x86
 If you want to try immediately:
 
 ```bash
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 
 # Option A: Create a temporary home for rustup
 export RUSTUP_HOME=/tmp/rust_os_build

@@ -97,7 +97,7 @@
 ## Project Structure
 
 ```
-/home/John/github-projects/rust-os/
+/home/John/Sync Obsidian/RustOS/rust-os/
 ├── kernel/
 │   ├── Cargo.toml
 │   └── src/
@@ -189,7 +189,7 @@ The system is NixOS, which requires Nix-based tooling. Standard rustup won't wor
 
 #### Working Method
 ```bash
-cd /home/John/github-projects/rust-os
+cd /home/John/Sync Obsidian/RustOS/rust-os
 nix-shell shell.nix --run "cargo build --package kernel --target x86_64-unknown-none --release"
 ```
 

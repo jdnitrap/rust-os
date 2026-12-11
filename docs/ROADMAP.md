@@ -21,7 +21,7 @@
 
 ## Phase 0 — Continuity & tooling (ongoing)
 
-- [x] Repo layout under `/home/John/github-projects/rust-os`  
+- [x] Repo layout under `/home/John/Sync Obsidian/RustOS/rust-os`  
 - [x] Local git history  
 - [x] `README2.md` idea vault  
 - [x] Architecture + milestones docs  

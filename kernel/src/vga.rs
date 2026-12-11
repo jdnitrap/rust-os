@@ -134,8 +134,12 @@ pub fn init() {
 
 pub fn print(args: fmt::Arguments) {
     use fmt::Write;
-    let mut writer = WRITER.lock();
-    let _ = writer.write_fmt(args);
+    // Dual-write: VGA text buffer + COM1 serial (QEMU -serial stdio)
+    {
+        let mut writer = WRITER.lock();
+        let _ = writer.write_fmt(args);
+    }
+    crate::serial::print_serial(args);
 }
 
 #[macro_export]

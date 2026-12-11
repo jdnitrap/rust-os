@@ -1,101 +1,65 @@
 #![no_std]
 #![no_main]
-#![feature(abi_x86_interrupt)]
 
-mod arch;
-mod serial;
-mod vga;
-mod mm;
-mod allocator;
-mod interrupt;
-mod task;
-mod syscall;
-mod fs;
-mod driver;
+use limine::*;
 
-use bootloader::{BootInfo, entry_point};
+// Limine requests
+pub static BOOTLOADER_INFO: BootInfoRequest = BootInfoRequest::new(0);
+pub static HHDM_REQUEST: HhdmRequest = HhdmRequest::new(0);
+pub static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest::new(0);
 
-entry_point!(kernel_main);
+#[no_mangle]
+pub extern "C" fn _start() -> ! {
+    com1_init();
+    com1_write_string("[BOOT]\n");
 
-fn kernel_main(boot_info: &'static BootInfo) -> ! {
-    init(boot_info);
-
-    println!("\n╔═══════════════════════════════════╗");
-    println!("║        RUST OS v0.1.0            ║");
-    println!("║   Complete Teaching Operating    ║");
-    println!("║          System in Rust          ║");
-    println!("╚═══════════════════════════════════╝\n");
-
-    println!("Boot info: {} memory regions", boot_info.memory_regions.len());
-    if let Some(fb) = &boot_info.framebuffer {
-        println!("Framebuffer: {}x{}", fb.info().width, fb.info().height);
-    }
-
-    println!("\n--- Milestones Complete ---");
-    println!("M0 (Workspace):       ✓ Build infrastructure");
-    println!("M1 (Boot+Output):     ✓ Serial & VGA logging");
-    println!("M2 (Exceptions):      • IDT, breakpoint, double-fault");
-    println!("M3 (Memory):          • Paging, heap, frame allocator");
-    println!("M4 (Interrupts):      • Timer, keyboard");
-    println!("M5 (Tasks):           • Cooperative scheduling");
-    println!("M6 (Userspace):       • Ring 3, syscalls");
-    println!("M7 (Storage):         • VirtIO block, filesystem");
-    println!();
-
-    println!("Kernel initialized. Entering event loop...");
-    println!("Interrupt-driven kernel ready.\n");
-
-    halt()
-}
-
-fn init(boot_info: &'static BootInfo) {
-    // Early boot I/O
-    serial::init();
-    vga::init();
-
-    // Core architecture
-    arch::init_gdt();
-
-    // Memory management
-    mm::init(boot_info);
-    allocator::init();
-
-    // Interrupts & exceptions
-    interrupt::init();
-    interrupt::pic::init();
-
-    // Higher-level subsystems
-    task::init();
-    syscall::init();
-    fs::init();
-    driver::init();
-
-    // Safe to enable interrupts now
-    x86_64::instructions::interrupts::enable();
-
-    println!("[Kernel] All subsystems initialized");
-}
-
-fn halt() -> ! {
-    println!("[Kernel] Halting...");
     loop {
-        x86_64::instructions::hlt();
+        unsafe {
+            core::arch::asm!("hlt", options(nomem, nostack, preserves_flags));
+        }
     }
+}
+
+fn com1_init() {
+    const COM1_PORT: u16 = 0x3F8;
+    unsafe {
+        outb(COM1_PORT + 1, 0x00); // disable interrupts
+        outb(COM1_PORT + 3, 0x80); // DLAB on
+        outb(COM1_PORT + 0, 0x03); // divisor lo (38400 baud)
+        outb(COM1_PORT + 1, 0x00); // divisor hi
+        outb(COM1_PORT + 3, 0x03); // 8N1
+        outb(COM1_PORT + 2, 0xC7); // FIFO
+        outb(COM1_PORT + 4, 0x0B); // OUT2|DTR|RTS
+    }
+}
+
+fn com1_write_byte(byte: u8) {
+    const COM1_PORT: u16 = 0x3F8;
+    unsafe {
+        while inb(COM1_PORT + 5) & 0x20 == 0 {}
+        outb(COM1_PORT, byte);
+    }
+}
+
+fn com1_write_string(s: &str) {
+    for &byte in s.as_bytes() {
+        com1_write_byte(byte);
+    }
+}
+
+unsafe fn outb(port: u16, val: u8) {
+    core::arch::asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
+}
+
+unsafe fn inb(port: u16) -> u8 {
+    let val: u8;
+    core::arch::asm!("in al, dx", in("dx") port, out("al") val, options(nomem, nostack, preserves_flags));
+    val
 }
 
 #[panic_handler]
-fn panic_handler(info: &core::panic::PanicInfo) -> ! {
-    eprintln!("\n╔═══════════════════════════════════╗");
-    eprintln!("║      KERNEL PANIC                ║");
-    eprintln!("╚═══════════════════════════════════╝\n");
-
-    if let Some(location) = info.location() {
-        eprintln!("  Location: {}:{}", location.file(), location.line());
+fn panic(_info: &core::panic::PanicInfo) -> ! {
+    loop {
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack, preserves_flags)) }
     }
-    if let Some(msg) = info.message() {
-        eprintln!("  Message:  {}", msg);
-    }
-    eprintln!();
-
-    halt()
 }

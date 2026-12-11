@@ -1,6 +1,7 @@
 use spin::Mutex;
 use lazy_static::lazy_static;
 use core::mem;
+use crate::println;
 
 /// Task execution state
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,14 +164,14 @@ pub fn init() {
 
 /// Called by timer interrupt to advance scheduler
 pub fn on_timer_tick() {
-    if let Ok(mut mgr) = TASK_MANAGER.try_lock() {
+    if let Some(mut mgr) = TASK_MANAGER.try_lock() {
         mgr.on_timer();
     }
 }
 
 /// Spawn a new kernel task
 pub fn spawn_task(entry_point: u64) -> Option<u32> {
-    if let Ok(mut mgr) = TASK_MANAGER.try_lock() {
+    if let Some(mut mgr) = TASK_MANAGER.try_lock() {
         mgr.spawn(entry_point)
     } else {
         None
@@ -179,7 +180,7 @@ pub fn spawn_task(entry_point: u64) -> Option<u32> {
 
 /// Yield execution to next task
 pub fn yield_task() {
-    if let Ok(mut mgr) = TASK_MANAGER.try_lock() {
+    if let Some(mut mgr) = TASK_MANAGER.try_lock() {
         // Mark current task as ready for scheduling
         // (In real preemptive kernel, this would trigger context switch)
     }
@@ -187,7 +188,7 @@ pub fn yield_task() {
 
 /// Get current task count
 pub fn task_count() -> u32 {
-    if let Ok(mgr) = TASK_MANAGER.try_lock() {
+    if let Some(mgr) = TASK_MANAGER.try_lock() {
         mgr.task_count()
     } else {
         0

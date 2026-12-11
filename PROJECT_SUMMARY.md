@@ -207,7 +207,7 @@ Kernel initialized. Entering event loop...
 ## Repository Structure
 
 ```
-/home/John/github-projects/rust-os/
+/home/John/Sync Obsidian/RustOS/rust-os/
 ├── Local git repository (3 commits)
 ├── No remote URL set (as requested)
 ├── Clean .gitignore

@@ -3,6 +3,7 @@ pub mod paging;
 pub mod heap;
 
 use bootloader::BootInfo;
+use crate::println;
 
 pub use frame::FrameAllocator;
 

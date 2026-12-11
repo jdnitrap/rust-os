@@ -191,7 +191,7 @@ See ROADMAP.md for full 5-phase plan.
 
 ## Repository Information
 
-- **Location**: /home/John/github-projects/rust-os
+- **Location**: /home/John/Sync Obsidian/RustOS/rust-os
 - **Git History**: 9 commits, clean linear history
 - **License**: Apache-2.0 OR MIT (dual)
 - **Remote**: None (local development only)

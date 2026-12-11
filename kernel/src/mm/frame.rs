@@ -33,9 +33,11 @@ impl FrameAllocator {
     pub fn new(boot_info: &BootInfo) -> Self {
         let mut total_frames = 0;
 
-        // Calculate total frames from memory regions
-        for region in &boot_info.memory_regions {
-            total_frames += (region.end - region.start) / 4096;
+        // Calculate total frames from bootloader 0.9 memory map
+        for region in boot_info.memory_map.iter() {
+            let start = region.range.start_addr();
+            let end = region.range.end_addr();
+            total_frames += (end - start) / 4096;
         }
 
         // Skip frame 0 (NULL) to catch null pointer dereferences

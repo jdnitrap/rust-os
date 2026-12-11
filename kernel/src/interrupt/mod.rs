@@ -1,5 +1,7 @@
 pub mod pic;
 
+use crate::println;
+
 pub fn init() {
     // Initialize IDT and other exception handlers
     crate::arch::init_idt();
