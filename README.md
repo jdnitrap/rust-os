@@ -10,6 +10,8 @@ A **complete operating system kernel** written in pure Rust, targeting x86_64 an
 
 **Status**: QEMU x86_64, local development. Bare-metal deployment planned for later phases after validation.
 
+**Continuity (ideas & plans):** see [`README2.md`](README2.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md) — keep these if chat sessions are lost.
+
 ## Quick Start
 
 ```bash
