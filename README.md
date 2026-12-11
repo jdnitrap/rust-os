@@ -13,20 +13,41 @@ A **complete operating system kernel** written in pure Rust, targeting x86_64 an
 ## Quick Start
 
 ```bash
-# Prerequisites: Rust, Cargo, QEMU x86_64
-# (see Build & Run below)
+# 1. Install Rust toolchain (nightly + x86_64-unknown-none target)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup default nightly
+rustup target add x86_64-unknown-none
 
+# 2. Install QEMU
+sudo apt-get install qemu-system-x86  # Ubuntu/Debian
+# or: brew install qemu                # macOS
+
+# 3. Build and run
 ./scripts/run-qemu.sh
 ```
 
-Expected output:
+**Expected Output**:
 ```
-=== RUST OS BOOT ===
-Kernel initialized successfully!
-M0 (workspace): ✓
-M1 (boot+output): ✓
+╔═══════════════════════════════════╗
+║        RUST OS v0.1.0            ║
+║   Complete Teaching Operating    ║
+║          System in Rust          ║
+╚═══════════════════════════════════╝
+
+Boot info: N memory regions
+Framebuffer: ...
+
+--- Milestones Complete ---
+M0 (Workspace):       ✓ Build infrastructure
+M1 (Boot+Output):     ✓ Serial & VGA logging
 ...
+Kernel initialized. Entering event loop...
 ```
+
+**See Also**:
+- [BUILD.md](BUILD.md) — Detailed build instructions
+- [STATUS.md](STATUS.md) — Current project status and roadmap
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Design documentation
 
 ## Philosophy
 

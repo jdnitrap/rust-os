@@ -23,6 +23,7 @@ lazy_static! {
 
 pub fn init_idt() {
     IDT.load();
+    println!("[M2] IDT loaded - exception handling active");
 }
 
 extern "x86-interrupt" fn breakpoint_handler(stack_frame: InterruptStackFrame) {
@@ -39,11 +40,16 @@ extern "x86-interrupt" fn page_fault_handler(stack_frame: InterruptStackFrame, e
 }
 
 extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFrame) {
-    crate::task::on_timer_tick();
-    unsafe { crate::interrupts::PICS.lock().notify_end_of_interrupt(32); }
+    // M4: Timer interrupt (PIC IRQ 0) - will implement timer
+    // For now, acknowledge the interrupt to avoid system hang
+    if let Ok(mut pics) = crate::interrupt::pic::PICS.try_lock() {
+        unsafe { pics.notify_end_of_interrupt(32); }
+    }
 }
 
 extern "x86-interrupt" fn keyboard_interrupt_handler(_stack_frame: InterruptStackFrame) {
-    crate::interrupts::handle_keyboard();
-    unsafe { crate::interrupts::PICS.lock().notify_end_of_interrupt(33); }
+    // M4: Keyboard interrupt (PIC IRQ 1) - will implement PS/2
+    if let Ok(mut pics) = crate::interrupt::pic::PICS.try_lock() {
+        unsafe { pics.notify_end_of_interrupt(33); }
+    }
 }
