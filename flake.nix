@@ -12,7 +12,7 @@
       let
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
-        rustToolchain = pkgs.rust-bin.nightly."2025-06-23".default.override {
+        rustToolchain = pkgs.rust-bin.nightly."2025-08-01".default.override {
           targets = [ "x86_64-unknown-none" ];
           extensions = [ "rust-src" "llvm-tools-preview" ];
         };
@@ -25,6 +25,9 @@
             qemu
             gdb
             pkg-config
+            limine
+            xorriso
+            mtools
           ];
 
           shellHook = ''

@@ -2,7 +2,7 @@
 target = "x86_64-unknown-none"
 
 [target.x86_64-unknown-none]
-runner = "bootimage runner"
+rustflags = ["-C", "link-arg=-T/home/John/rust-os-build/kernel/linker.ld"]
 
 [unstable]
 build-std = ["core", "compiler_builtins"]
