@@ -96,7 +96,7 @@ static GDT: Gdt = Gdt {
 };
 
 fn load_gdt() {
-    // Attempt 3: lgdt only, virtual base, no segment reloads
+    // Attempt 4: lgdt (virtual base) + ds/es/ss reload only; no CS reload
     let virt_addr = &GDT as *const Gdt as usize;
 
     let gdtr = Gdtr {
@@ -108,6 +108,13 @@ fn load_gdt() {
         core::arch::asm!(
             "lgdt [rax]",
             in("rax") &gdtr,
+            options(nostack)
+        );
+        core::arch::asm!(
+            "mov ss, ax
+             mov ds, ax
+             mov es, ax",
+            in("ax") 0x10u16,
             options(nostack)
         );
     }
