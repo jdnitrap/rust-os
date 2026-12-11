@@ -14,9 +14,12 @@ pub extern "C" fn _start() -> ! {
     com1_init();
     com1_write_string("[BOOT]\n");
     com1_write_string("RUST OS v0.1.0\n");
-    com1_write_string("PANIC\n");
+    com1_write_string("HALT\n");
 
     vga_write_str(0, 0, "RUST OS v0.1.0");
+
+    load_gdt();
+    com1_write_string("[GDT]\n");
 
     loop {
         unsafe {
@@ -70,6 +73,49 @@ fn vga_write_str(row: usize, col: usize, s: &str) {
             *vga_buffer.add(offset + i * 2) = byte;        // character
             *vga_buffer.add(offset + i * 2 + 1) = 0x0F;    // attribute (white on black)
         }
+    }
+}
+
+#[repr(C, packed)]
+struct Gdtr {
+    limit: u16,
+    base: u64,
+}
+
+#[repr(C, align(8))]
+struct Gdt {
+    null: u64,
+    code: u64,
+    data: u64,
+}
+
+static GDT: Gdt = Gdt {
+    null: 0x0000000000000000,
+    code: 0x00209a0000000000,  // 64-bit code
+    data: 0x0000920000000000,  // data
+};
+
+fn load_gdt() {
+    let gdtr = Gdtr {
+        limit: 23,  // 3 entries * 8 bytes - 1
+        base: &GDT as *const Gdt as u64,
+    };
+
+    unsafe {
+        // Load GDT using memory operand
+        core::arch::asm!(
+            "lgdt [rax]",
+            in("rax") &gdtr,
+            options(nostack)
+        );
+        // Reload data segments
+        core::arch::asm!(
+            "mov ss, ax
+             mov ds, ax
+             mov es, ax",
+            in("ax") 0x10u16,
+            options(nostack)
+        );
     }
 }
 
