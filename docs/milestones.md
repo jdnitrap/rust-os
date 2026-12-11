@@ -3,6 +3,7 @@
 > **Rewritten after the M2–M7 review (test mode).** The previous version claimed every milestone "✅ Complete" from unbuilt code.
 > Status below reflects what is actually booted and tested in QEMU. Full evidence: [`VALIDATION.md`](VALIDATION.md).
 > Current architecture: [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Run everything: `tools/test.sh` (26 scenarios).
+> Product philosophy (not a schedule): [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) — milestones = what/when; improvements = why/how.
 > Original text is preserved in git history (`git show 04e25c1:docs/milestones.md`).
 
 ## Status Summary
@@ -86,12 +87,114 @@ HALT
 - [x] Per-process fd table, `open/read/write/close/pipe/unlink`
 - [ ] FAT16/ext2, directories, seek, permissions
 
-## M8
-Not started; out of scope until M0–M7 are reviewed.
+## Open work still inside M0–M7 (not a new milestone)
+
+Finish these before opening M8+. Free rein may target this list; do not invent GUI/desktop scope here.
+
+- [ ] Directories / real path walk (`mkdir`, `chdir`, …) — M7
+- [ ] Higher-half kernel / usable RAM beyond 1 GiB identity map — M3
+- [ ] Heap double-free detection — M3
+- [ ] SMP-oriented locking (or keep single-CPU explicitly forever) — M4/M5
+- [ ] `syscall`/`sysret`, real init process, `fork` — M6
+- [ ] Verify or remove `xtask` — M0
+- [ ] Keep `VALIDATION.md` in sync with every claim
+
+Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (**why/how** — secure OOTB, NixOS-like `configuration.*`-style generations with **Nix optional / guest Nix-free**, daily-driver goal, strict vs compat). This file is **what/when**. See **How this relates to milestones** in the improvements doc. Do not open M8+ from an improvement idea alone.
+
+---
+
+## Proposed milestones after M0–M7 (not active)
+
+> **Draft only.** Do not treat as in-progress until John opens them. Long-term product goal: bootable **RustOS daily-driver** (spare machine first, then primary). Evidence bar stays the same: build + test/proof + honest docs.
+
+| Milestone | Name | Goal | “Done” looks like |
+|-----------|------|------|-------------------|
+| **M8** | Boot media / hardware | Spare PC boots RustOS from USB/disk; serial console | Smoke path on metal; QEMU still green |
+| **M9** | Storage on real hardware | Persistent FS on real disk/USB partition (not only VirtIO) | Survive reboot on spare; `sync` + remount proof |
+| **M10** | Minimal networking | Ethernet + enough stack to talk on the LAN | Static IP or DHCP; one useful channel (e.g. debug/net) |
+| **M11** | System generations | `configuration.*`-style declare → build generation → boot → rollback | Guest Nix-free; Nix on host optional; atomic generations |
+| **M12** | Secure OOTB + compat | `strict` vs `compat` security profiles | Default deny/capabilities in strict; compat for apps |
+| **M13** | Spare daily driver | Usable day-to-day on a **spare** machine | Shell, files, net, updates/rollback; not primary laptop yet |
+| **M14** | Primary daily driver | Contender to replace NixOS on a main machine | Apps/workflow bar set by John; longest pole |
+| **M15** | Starter package set | Just enough packages to start out | Small curated set (shell tools, editor, build helpers, maybe browser later) — **not** nixpkgs-scale |
+| **M16** | Wi-Fi | Wireless networking on supported hardware | Associate + IP on at least one known adapter; documented limits |
+| **M17** | GPU / graphics output | Beyond VGA text — usable graphical framebuffer or GPU path | Modeset/framebuffer (or VirtIO-GPU in QEMU first); foundation for GUI |
+| **M18** | GUI / desktop | Graphical session users can live in | Minimal desktop/compositor + input; not full GNOME/KDE clone |
+| **M19** | Wide hardware support | More than one golden spare machine | Matrix of tested boards/laptops; clear unsupported list |
+
+### M8–M19 detail (when opened)
+
+#### M8: Boot media / hardware
+**Goal**: leave “QEMU-only” without abandoning the test suite mindset.  
+- [ ] USB (or disk) image boots on a **spare** PC  
+- [ ] Serial console (USB–UART) preferred for logs  
+- [ ] Document BIOS/UEFI/boot steps; no silent disk wipe  
+
+#### M9: Storage on real hardware
+**Goal**: persistence without VirtIO.  
+- [ ] Driver path for real block device (e.g. AHCI or USB mass storage — choose one first)  
+- [ ] Persist + remount proof across power cycle on spare hardware  
+
+#### M10: Minimal networking
+**Goal**: talk to the LAN (**Ethernet first**; Wi-Fi is **M16**).  
+- [ ] NIC bring-up + IP (static or DHCP)  
+- [ ] One useful use (ping, or debug channel to the build machine)  
+
+#### M11: System generations
+**Goal**: NixOS-*feeling* updates without requiring Nix in the guest.  
+- [ ] Classical `configuration.*`-style machine config  
+- [ ] Build immutable generations; boot menu; rollback  
+- [ ] Host Nix optional; custom `rustos-build` allowed  
+
+#### M12: Secure OOTB + compat
+**Goal**: secure defaults without blocking eventual daily use.  
+- [ ] `security.default = "strict"` (deny-by-default / capabilities)  
+- [ ] `security.default = "compat"` for app-friendlier daily driver  
+
+#### M13: Spare daily driver
+**Goal**: RustOS as the everyday OS on a **spare** machine.  
+- [ ] Stable enough for John’s defined daily tasks on that box  
+- [ ] Generations + rollback relied on in practice  
+
+#### M14: Primary daily driver
+**Goal**: contender to replace NixOS on a primary machine.  
+- [ ] Bar defined by John (apps, net, workflow)  
+- [ ] Not claimed until M13 is real and soaked  
+
+#### M15: Starter package set
+**Goal**: just enough packages to start out — not a nixpkgs mirror.  
+- [ ] Curated minimal set declared via `configuration.*` / generations (e.g. coreutils-like tools, editor, fetch, maybe git)  
+- [ ] Install/update story tied to generations + rollback  
+- [ ] Explicit non-goal: shipping thousands of packages  
+
+#### M16: Wi-Fi
+**Goal**: wireless on a small set of supported chips/adapters.  
+- [ ] One golden Wi-Fi path documented (USB dongle and/or one onboard chip)  
+- [ ] Scan / associate / IP; failure modes documented  
+- [ ] Ethernet (M10) remains the reliable fallback  
+
+#### M17: GPU / graphics output
+**Goal**: leave pure VGA text for real display output.  
+- [ ] Framebuffer or GPU modesetting path (VirtIO-GPU / Bochs in QEMU first is OK)  
+- [ ] Evidence: graphical smoke test + still-keep serial for debug  
+- [ ] Foundation only — full desktop is **M18**  
+
+#### M18: GUI / desktop
+**Goal**: a usable graphical environment for daily work.  
+- [ ] Minimal compositor/windowing + keyboard/mouse  
+- [ ] Launch a few starter apps from M15  
+- [ ] Not a full GNOME/KDE port unless John expands scope later  
+
+#### M19: Wide hardware support
+**Goal**: more than one golden machine.  
+- [ ] Hardware compatibility matrix (works / partial / unsupported)  
+- [ ] At least N machines or device classes John cares about (define N when opened)  
+- [ ] CI or manual soak checklist per supported target  
 
 ## Verification Checklist
 1. **Compilation**: `tools/build.sh` (no warnings in kernel or user programs)
-2. **QEMU**: `tools/test.sh` — 26 scenarios, `ALL PASS`
+2. **QEMU**: `tools/test.sh` — scenarios `ALL PASS`
 3. **Serial output**: logs in `/tmp/rustos-test-*.log`
-4. **Git history**: not committed yet (test mode; commit only with John's authorization)
-5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`
+4. **Git**: checkpoint commits when John authorizes; Grok pushes when asked (e.g. `8574022` on `origin/main`)
+5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`, `IMPROVEMENTS-OVER-LINUX.md`
+6. **Post–M7**: do not start M8+ until John opens that milestone after M0–M7 open list is firm enough

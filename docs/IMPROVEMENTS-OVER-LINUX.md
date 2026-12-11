@@ -1,6 +1,6 @@
 # RustOS — ways to be “better than Linux” (focused, not vague)
 
-Linux wins at **breadth** (drivers, apps, hardware). RustOS can win at **chosen dimensions**. None of these are claimed done until proven and reviewed. Do **not** treat this as new milestones (M8+); keep M0–M7 firm first.
+Linux wins at **breadth** (drivers, apps, hardware). RustOS can win at **chosen dimensions**. None of these are claimed done until proven and reviewed. This file is **not** a milestone list — see **How this relates to milestones** below. Keep M0–M7 open items firm before John opens M8+.
 
 Primary thesis (draft):
 
@@ -9,6 +9,39 @@ Primary thesis (draft):
 **Long-term product goal (John):** a **bootable RustOS daily-driver setup** (real machine boots, usable day-to-day), not only a QEMU teaching demo. Near-term still: firm/validate/review **M0–M7** in QEMU; then disk/USB boot; then spare-machine soak; then daily-driver via **compat** profile + declarative generations. Do not skip hardening for desktop scope.
 
 **Packaging / system model (John):** aim to be **NixOS-like** for how the *system* is defined and shipped — declarative machine config → build a bootable **generation** → boot → **rollback**. Prefer a classical **`configuration.nix`-style** file (that *feeling*). **Nix the tool is optional:** may be host-only for builds today; the **guest/RustOS system should stay Nix-free** (no nix-daemon/nixpkgs required to *run*). Long-term builder may be a custom `rustos-build` with the same model. Not a new kernel milestone until M0–M7 are reviewed.
+
+---
+
+## How this relates to milestones
+
+**Milestones** ([`milestones.md`](milestones.md)) = **what / when** — ordered delivery (M0–M19), evidence, open/closed.  
+**This file** = **why / how** — product philosophy (“better than Linux” on chosen dimensions).
+
+They are not two competing checklists. Improvements are **constraints and goals** that shape how each milestone is implemented. An improvement idea does **not** by itself open a new milestone.
+
+### Process
+1. John opens a milestone (e.g. M11 generations, M12 secure OOTB).
+2. The brief pulls **1–3 matching sections** from this file.
+3. Implement + prove (`tools/test.sh` / hardware smoke) + keep [`VALIDATION.md`](VALIDATION.md) honest.
+4. When an improvement is adopted in practice, note it in VALIDATION / RUSTOS-STATE (optional one-line tick here).
+
+### Mapping (examples)
+
+| Improvement theme | Natural home |
+|-------------------|--------------|
+| Safety / small `unsafe` / auditable size | Every milestone; audit at checkpoints |
+| Secure OOTB, capabilities, default deny | **M12** (habits start in M6 syscalls) |
+| `configuration.*`, generations, guest Nix-free | **M11** (§10, §23) |
+| Strict vs compat (daily-driver escape hatch) | **M12** → enables **M13/M14** (§21, §22) |
+| Reproducible builds / flake | **M0** ongoing + **M11** |
+| Starter packages | **M15** |
+| Wi-Fi / GPU / GUI / wide hardware | **M16–M19** |
+| Observability / flight recorder / fuzzing | Harden during **M8–M10+**, not a separate M |
+| Tiny ABI / unsafe budget | Continuous; review at each checkpoint |
+
+### Free rein vs philosophy
+Claude may read this file for direction while finishing the **M0–M7 open list**. He should **not** jump to M8–M19 (or GUI/Wi-Fi/GPU) until John opens that milestone. Philosophy guides work; it does not jump the queue.
+
 ---
 
 ## 1. Safety by default (Rust’s edge)
@@ -243,4 +276,4 @@ configuration.*          # nix-style or other syntax
 
 **Safety · auditable size · least privilege · secure OOTB · tiny ABI · reproducible builds · NixOS-like `configuration.nix` · proof-backed milestones · observability · deterministic tests.**
 
-Updated: 2026-12-11 (Grok; session with John; §13–23; long-term bootable daily-driver product goal noted).
+Updated: 2026-12-11 (Grok; added “How this relates to milestones”; cross-link with milestones.md).
