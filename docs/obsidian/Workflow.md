@@ -19,6 +19,10 @@ Every new `claude` process starts blank. **Always** on first message of a fresh 
 3. Restate build dir `/home/John/rust-os-build`, vault path, and the single success criterion (`[BOOT]` / no second-stage reset).
 Do not assume he remembers podman thrash, panic_abort, path spaces, or prior QEMU logs.
 
+## Main rule (John) — no unguided drift
+- Claude follows the current Grok/John brief only. **No drifting** unless explicitly guided.
+- All work must stay **traceable and trackable** (flake pin, deps, attempts table, QEMU logs, vault/GitHub). That rule itself is not optional and must not be drifted from.
+
 ## Done means evidence
 - No “production-ready” / “100% complete” without a pasted **QEMU serial** transcript in-repo (and mirrored here under Status).
 - Prefer `bootimage` + serial over trusting Claude’s summary.

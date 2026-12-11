@@ -44,8 +44,11 @@ Fresh Claude sessions know **nothing** of prior work. Always open this note (or 
 ## Current next focus
 ELF / `entry_point!` / bootloader handoff: verify `_start`+ELF entry, builtin target, then try 0.9 **without** `map_physical_memory` if still resetting. One change per rebuild. QEMU + `tee` every attempt.
 
-## Anti-drift + attempt cap (ENFORCED)
+## Anti-drift + attempt cap (ENFORCED) — John main rule
+- **Claude may not drift unless Grok/John explicitly guides a change.** No self-directed side quests, “quick tries,” or silent hypothesis swaps.
+- **Everything must be traceable and trackable:** flake pin, bootloader version, build dir, commands, QEMU logs, attempt table. If it isn’t written down (attempts table / commit / brief), don’t do it.
+- **No drifting from traceability itself** — no system Rust, no undated `nightly.latest`, no undocumented `/tmp` trees as source of truth, no hidden `| head`/`| tail` that discard evidence.
 - Track attempts in [[RustOS/Handoff attempts]] — **hard cap 5** full build→QEMU cycles.
 - Each attempt: state the hypothesis in one line → build → QEMU → write result into that table.
 - **No attempt 6.** If 5 fail, stop and wait for John/Grok for a different path.
-- Off-rails = stop immediately: version flip-flops without QEMU, flake nightly date flips, `| head`/`| tail` on build errors, `rm -rf target` without cause, new workspaces, podman, restoring full kernel mods before `[BOOT]`.
+- Off-rails = stop immediately and say “off-rails”: version flip-flops without QEMU, flake nightly date flips, `| head`/`| tail` on build errors, `rm -rf target` without cause, new workspaces, podman, restoring full kernel mods before `[BOOT]`, or any change not in the current brief.
