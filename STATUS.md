@@ -182,20 +182,40 @@ Device Drivers (staged):
 
 ## Build Status
 
-### Environment Options (in order of preference)
+### Environment Setup (NixOS System)
 
-1. **Rustup (Direct)** ← RECOMMENDED  
-   - Install: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
-   - Target: `rustup target add x86_64-unknown-none --toolchain nightly`
-   - Status: Waiting for download/install to complete
+#### Current Setup
+The system is NixOS, which requires Nix-based tooling. Standard rustup won't work directly (dynamic linking issues).
 
-2. **Nix Flake** (flake.nix provided)
-   - Entry: `nix develop`
-   - Drawback: First-time setup downloads 1-2GB
+#### Working Method
+```bash
+cd /home/John/github-projects/rust-os
+nix-shell shell.nix --run "cargo build --package kernel --target x86_64-unknown-none --release"
+```
 
-3. **Traditional shell.nix**
-   - Entry: `nix-shell`
-   - Drawback: Slower than flake, requires rustup inside
+**Note**: shell.nix requires nixpkgs with appropriate Rust packages. If the above doesn't work immediately, the following manual setup should work:
+
+```bash
+# In nix-shell environment with cargo/rustc
+rustup default nightly
+rustup target add x86_64-unknown-none
+cargo build --package kernel --target x86_64-unknown-none --release
+./scripts/run-qemu.sh
+```
+
+#### Expected Output (M1 Boot)
+```
+QEMU x86_64 booting...
+╔═══════════════════════════════════╗
+║        RUST OS v0.1.0            ║
+║   Complete Teaching Operating    ║
+║          System in Rust          ║
+╚═══════════════════════════════════╝
+
+Boot info: N memory regions
+Framebuffer: ...
+Kernel initialized. Entering event loop...
+```
 
 ## Next Actions
 
