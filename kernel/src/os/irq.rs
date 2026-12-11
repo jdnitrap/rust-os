@@ -1,0 +1,104 @@
+#![allow(unused_imports, static_mut_refs, dead_code)]
+use super::*;
+
+pub static mut TICKS: u64 = 0;
+
+pub static mut RESCHED: bool = false;
+
+pub fn irq_handler(vec: u64) {
+    unsafe {
+        if vec == 32 {
+            TICKS += 1;
+        } else if vec == 33 {
+            kbd_irq();
+        } else if vec == 36 {
+            serial_irq();
+        }
+        if vec >= 40 {
+            outb(0xA0, 0x20);
+        }
+        outb(0x20, 0x20);
+        let force = RESCHED;
+        RESCHED = false;
+        if force || (vec == 32 && PREEMPT && TICKS % 5 == 0) {
+            schedule();
+        }
+        // The interrupted task was killed (e.g. Ctrl-C) and nothing else was runnable: idle until it is.
+        while (&*core::ptr::addr_of!(TASKS))[CURRENT].state == T_DEAD {
+            schedule();
+            core::arch::asm!("sti", "hlt", "cli", options(nostack));
+        }
+    }
+}
+
+pub fn i8042_wait_write() { unsafe { while inb(0x64) & 2 != 0 {} } }
+pub fn i8042_wait_read() { unsafe { while inb(0x64) & 1 == 0 {} } }
+
+pub fn kbd_init() {
+    unsafe {
+        while inb(0x64) & 1 != 0 { let _ = inb(0x60); } // flush
+        i8042_wait_write(); outb(0x64, 0xAE);           // enable port 1
+        i8042_wait_write(); outb(0x64, 0x20);           // read config
+        i8042_wait_read();
+        let cfg = (inb(0x60) | 1) & !0x10;              // IRQ1 on, clock on
+        i8042_wait_write(); outb(0x64, 0x60);
+        i8042_wait_write(); outb(0x60, cfg);
+    }
+}
+
+pub fn pic_pit_init() {
+    kbd_init();
+    unsafe {
+        outb(0x20, 0x11); outb(0xA0, 0x11);       // ICW1
+        outb(0x21, 32);   outb(0xA1, 40);         // ICW2 vector offsets
+        outb(0x21, 4);    outb(0xA1, 2);          // ICW3
+        outb(0x21, 1);    outb(0xA1, 1);          // ICW4
+        outb(0x21, 0xEC); outb(0xA1, 0xFF);       // unmask IRQ0, IRQ1, IRQ4 (COM1)
+        let div: u16 = 11932;                     // ~100 Hz
+        outb(0x43, 0x36);
+        outb(0x40, (div & 0xff) as u8);
+        outb(0x40, (div >> 8) as u8);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn exception_handler(vec: u64, err: u64, rip: u64) {
+    if vec >= 32 {
+        irq_handler(vec);
+        return;
+    }
+    if vec == 3 {
+        com1_write_string("[BP]\n");
+        return;
+    }
+    if vec == 14 {
+        com1_write_string("PAGE FAULT addr=");
+        com1_write_hex(read_cr2());
+    } else {
+        com1_write_string("EXCEPTION vec=");
+        com1_write_hex(vec);
+    }
+    com1_write_string(" err=");
+    com1_write_hex(err);
+    com1_write_string(" rip=");
+    com1_write_hex(rip);
+    com1_write_string("\n");
+    unsafe {
+        if CURRENT != 0 {
+            // kill only the faulting thread and switch away (never returns here)
+            (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].state = T_DEAD;
+            com1_write_string("thread killed\n");
+            close_all_fds(CURRENT);
+            // switch away for good; if nothing else is runnable yet, idle (IF=1) until something is
+            loop {
+                schedule();
+                core::arch::asm!("sti", "hlt", "cli", options(nostack));
+            }
+        }
+    }
+    loop {
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
+    }
+}
+
+

@@ -52,3 +52,7 @@ ELF / `entry_point!` / bootloader handoff: verify `_start`+ELF entry, builtin ta
 - Each attempt: state the hypothesis in one line → build → QEMU → write result into that table.
 - **No attempt 6.** If 5 fail, stop and wait for John/Grok for a different path.
 - Off-rails = stop immediately and say “off-rails”: version flip-flops without QEMU, flake nightly date flips, `| head`/`| tail` on build errors, `rm -rf target` without cause, new workspaces, podman, restoring full kernel mods before `[BOOT]`, or any change not in the current brief.
+
+
+## KEY FINDING (test mode, 2026-12-11) — read before any more GDT/segment experiments
+GRUB Multiboot1 enters the kernel in **32-bit protected mode with paging off**, not long mode. The old kernel's "64-bit" code was being run as 32-bit code (QEMU monitor: `CS32`, `CR0=0x11`, `EFER=0`) — that is why every `lgdt`/segment-reload attempt in Phases 5–6 reset. Fix = 32-bit entry stub that enables PAE/LME/paging and far-jumps to a 64-bit GDT code segment (now in `kernel/src/os/boot.rs`). Full state: `docs/RUSTOS-STATE.md`; tests: `tools/test.sh`.

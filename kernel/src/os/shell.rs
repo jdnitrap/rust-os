@@ -1,0 +1,283 @@
+#![allow(unused_imports, static_mut_refs, dead_code)]
+use super::*;
+
+pub fn shell() -> ! {
+    let mut buf = [0u8; 64];
+    let mut len = 0usize;
+    com1_write_string("> ");
+    loop {
+        match console_getc() {
+            None => unsafe { core::arch::asm!("hlt", options(nostack)) }, // no nomem: IRQs mutate statics
+            Some(b'\r') | Some(b'\n') => {
+                com1_write_string("\n");
+                run_command(&buf[..len]);
+                len = 0;
+                com1_write_string("> ");
+            }
+            Some(0x7f) | Some(8) => {
+                if len > 0 {
+                    len -= 1;
+                    com1_write_string("\x08 \x08");
+                }
+            }
+            Some(c) if c >= 0x20 && c < 0x7f && len < buf.len() => {
+                buf[len] = c;
+                len += 1;
+                com1_write_byte(c);
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+pub fn run_command(line: &[u8]) {
+    let (cmd, arg): (&[u8], &[u8]) = match line.iter().position(|&c| c == b' ') {
+        Some(i) => (&line[..i], &line[i + 1..]),
+        None => (line, &[]),
+    };
+    let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
+    match cmd {
+        b"" => {}
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls cat rm run fg sync blkinfo blktest panic ud2 stackov heaptest frametest crash nullderef unmap halt"),
+        b"mem" => {
+            unsafe {
+                for i in 0..NREGIONS {
+                    com1_write_string("region ");
+                    com1_write_hex(REGIONS[i].0);
+                    com1_write_string("-");
+                    com1_write_hex(REGIONS[i].1);
+                    com1_write_string("\n");
+                }
+                com1_write_string("frames allocated=");
+                com1_write_dec(FRAMES_ALLOCATED);
+                com1_write_string(" frames left=");
+                com1_write_dec((FRAME_END - FRAME_NEXT) / 4096);
+                com1_write_string("\nheap used B=");
+                com1_write_dec(HEAP_USED as u64);
+                com1_write_string(" free B=");
+                com1_write_dec(heap_free_bytes() as u64);
+                com1_write_string("\n");
+            }
+        }
+        b"frame" => {
+            if let Some(f) = alloc_frame() {
+                com1_write_string("frame ");
+                com1_write_hex(f);
+                com1_write_string("\n");
+                free_frame(f);
+                let g = alloc_frame().unwrap();
+                com1_write_string("reuse ");
+                com1_write_hex(g);
+                com1_write_string("\n");
+                free_frame(g);
+            } else {
+                com1_write_string("out of frames\n");
+            }
+        }
+        b"vec" => {
+            let mut v: alloc::vec::Vec<u64> = alloc::vec::Vec::new();
+            for i in 0..1000 { v.push(i * i); }
+            let sum: u64 = v.iter().sum();
+            let b = alloc::boxed::Box::new(42u64);
+            com1_write_string("vec len=");
+            com1_write_dec(v.len() as u64);
+            com1_write_string(" sum=");
+            com1_write_dec(sum);
+            com1_write_string(" box=");
+            com1_write_dec(*b);
+            com1_write_string("\n");
+        }
+        b"ticks" | b"uptime" => {
+            com1_write_string("ticks=");
+            com1_write_hex(unsafe { TICKS });
+            com1_write_string(" (");
+            com1_write_hex(unsafe { TICKS } / 100);
+            com1_write_string(" s)\n");
+        }
+        b"spawn" => {
+            spawn("A", worker_a);
+            spawn("B", worker_b);
+            spawn("C", worker_c);
+            com1_write_string("spawned A B C\n");
+        }
+        b"yield" => yield_now(),
+        b"sync" => match disk_sync() {
+            Ok(n) => kprintln!("synced {} file(s) to disk", n),
+            Err(e) => kprintln!("sync failed: {}", e),
+        },
+        b"blkinfo" => {
+            if blk_present() { kprintln!("virtio-blk: {} sectors", blk_sectors()); } else { kprintln!("no block device"); }
+        }
+        b"blktest" => blktest(),
+        b"panic" => panic!("test panic {}", 42),
+        b"ud2" => unsafe { core::arch::asm!("ud2") },
+        b"stackov" => spawn("overflow", overflow_thread),
+        b"heaptest" => heaptest(),
+        b"frametest" => frametest(),
+        b"ls" => {
+            for (n, sz) in vfs_list() {
+                com1_write_string(&n);
+                com1_write_string("  ");
+                com1_write_dec(sz as u64);
+                com1_write_string(" bytes\n");
+            }
+        }
+        b"cat" => match vfs_read_all(arg_s) {
+            Some(d) => { for &c in &d { com1_write_byte(c); } }
+            None => com1_write_string("cat: no such file\n"),
+        },
+        b"rm" => {
+            if !vfs_unlink(arg_s) { com1_write_string("rm: no such tmpfs file\n"); }
+        }
+        b"fg" => {
+            let (prog, rest) = match arg_s.find(' ') { Some(i) => (&arg_s[..i], arg_s[i + 1..].trim()), None => (arg_s, "") };
+            let path = alloc::format!("bin/{}", prog);
+            match fs_find(&path) {
+                Some(d) => {
+                    let name: &'static str = alloc::boxed::Box::leak(alloc::string::String::from(prog).into_boxed_str());
+                    let pid = exec(name, d, rest);
+                    wait_pid(pid);
+                }
+                None => com1_write_string("fg: no such program (try: ls)\n"),
+            }
+        }
+        b"run" => {
+            let (prog, rest) = match arg_s.find(' ') { Some(i) => (&arg_s[..i], arg_s[i + 1..].trim()), None => (arg_s, "") };
+            let path = alloc::format!("bin/{}", prog);
+            match fs_find(&path) {
+                Some(d) => {
+                    let name: &'static str = alloc::boxed::Box::leak(alloc::string::String::from(prog).into_boxed_str());
+                    exec(name, d, rest);
+                }
+                None => com1_write_string("run: no such program (try: ls)
+"),
+            }
+        }
+        b"crash" => spawn("crash", crash_thread),
+        b"nullderef" => unsafe {
+            com1_write_string("reading address 0 in shell...\n");
+            let v = core::ptr::read_volatile(0 as *const u8);
+            com1_write_hex(v as u64);
+        },
+        b"unmap" => {
+            let f = alloc_frame().unwrap();
+            com1_write_string("unmapping frame ");
+            com1_write_hex(f);
+            com1_write_string(" present before=");
+            com1_write_dec(is_present(f) as u64);
+            set_present(f, false);
+            com1_write_string(" after=");
+            com1_write_dec(is_present(f) as u64);
+            com1_write_string("\n");
+            set_present(f, true);
+            free_frame(f);
+        },
+        b"sleep" => {
+            com1_write_string("sleeping 1s...\n");
+            let t0 = ticks();
+            sleep_ticks(100);
+            com1_write_string("woke after ticks=");
+            com1_write_dec(ticks() - t0);
+            com1_write_string("\n");
+        }
+        b"tasks" | b"ps" => unsafe {
+            let f = irq_save();
+            let tasks = &*core::ptr::addr_of!(TASKS);
+            for (i, t) in tasks.iter().enumerate() {
+                com1_write_dec(i as u64);
+                com1_write_string(" ");
+                com1_write_string(t.name);
+                com1_write_string(match t.state { T_READY => " ready", T_DEAD => " dead", T_SLEEP => " sleeping", _ => " reaped" });
+                if i == CURRENT { com1_write_string(" (current)"); }
+                com1_write_string("\n");
+            }
+            irq_restore(f);
+        },
+        b"df" => unsafe {
+            core::arch::asm!("mov rsp, 0", "int3", options(noreturn))
+        },
+        b"int3" => unsafe { core::arch::asm!("int3") },
+        b"div0" => unsafe {
+            core::arch::asm!("xor ecx, ecx", "div ecx", out("eax") _, out("edx") _, out("ecx") _)
+        },
+        b"halt" => {
+            com1_write_string("halting\n");
+            loop {
+                unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
+            }
+        }
+        _ => com1_write_string("unknown command (try: help)\n"),
+    }
+}
+
+
+
+fn heaptest() {
+    use alloc::vec::Vec;
+    let before = heap_free_bytes();
+    let mut seed = 12345u64;
+    let mut v: Vec<Vec<u8>> = Vec::new();
+    let mut ok = true;
+    for i in 0..3000u64 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let r = (seed >> 33) as usize;
+        if r % 3 != 0 || v.is_empty() {
+            let len = 1 + r % 2000;
+            v.push(alloc::vec![(i % 251) as u8; len]);
+        } else {
+            let b = v.swap_remove(r % v.len());
+            let t = b[0];
+            if b.iter().any(|&x| x != t) { ok = false; }
+        }
+    }
+    for b in v.iter() {
+        let t = b[0];
+        if b.iter().any(|&x| x != t) { ok = false; }
+    }
+    let live = v.len();
+    drop(v);
+    let restored = heap_free_bytes() == before;
+    kprintln!("heaptest: live_blocks={} integrity={} free_restored={}", live, ok as u8, restored as u8);
+}
+
+fn frametest() {
+    use alloc::vec::Vec;
+    let before = unsafe { FRAMES_ALLOCATED };
+    let mut fr: Vec<u64> = Vec::new();
+    for _ in 0..500 { match alloc_frame() { Some(f) => fr.push(f), None => break } }
+    let n = fr.len();
+    let mut ok = n == 500;
+    for (i, &f) in fr.iter().enumerate() {
+        if f % 4096 != 0 { ok = false; }
+        unsafe { *(f as *mut u64) = 0xABCD_0000 + i as u64; }
+    }
+    for (i, &f) in fr.iter().enumerate() {
+        if unsafe { *(f as *const u64) } != 0xABCD_0000 + i as u64 { ok = false; }
+    }
+    let mut sorted = fr.clone();
+    sorted.sort();
+    sorted.dedup();
+    let distinct = sorted.len() == n;
+    for &f in fr.iter() { free_frame(f); }
+    let counts = unsafe { FRAMES_ALLOCATED } == before;
+    let g = alloc_frame().unwrap();
+    let reuse = fr.contains(&g);
+    free_frame(g);
+    kprintln!("frametest: n={} aligned_and_intact={} distinct={} counts_restored={} reuse={}", n, ok as u8, distinct as u8, counts as u8, reuse as u8);
+}
+
+fn blktest() {
+    if !blk_present() { kprintln!("blktest: no block device"); return; }
+    let last = blk_sectors() - 1;
+    let mut ok = true;
+    for &sec in &[1000u64, 1001, last] {
+        if sec >= blk_sectors() { continue; }
+        let mut w = [0u8; 512];
+        for (i, b) in w.iter_mut().enumerate() { *b = ((i as u64 * 31 + sec) % 253) as u8; }
+        let mut r = [0u8; 512];
+        if !blk_write(sec, &w) || !blk_read(sec, &mut r) || r != w { ok = false; }
+    }
+    let mut r = [0u8; 512];
+    let oob = blk_read(blk_sectors(), &mut r);
+    kprintln!("blktest: rw_ok={} out_of_range_rejected={}", ok as u8, (!oob) as u8);
+}

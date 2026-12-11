@@ -9,24 +9,24 @@ PHDRS
 
 SECTIONS
 {
-    . = 0xffffffff80000000;
+    . = 1M;
 
-    .multiboot : AT(ADDR(.multiboot) - 0xffffffff80000000)
+    .multiboot :
     {
         *(.multiboot)
     } :text
 
-    .text ALIGN(0x1000) : AT(ADDR(.text) - 0xffffffff80000000)
+    .text ALIGN(0x1000) :
     {
         *(.text .text.*)
     } :text
 
-    .rodata ALIGN(0x1000) : AT(ADDR(.rodata) - 0xffffffff80000000)
+    .rodata ALIGN(0x1000) :
     {
         *(.rodata .rodata.*)
     } :rodata
 
-    .data ALIGN(0x1000) : AT(ADDR(.data) - 0xffffffff80000000)
+    .data ALIGN(0x1000) :
     {
         *(.data .data.*)
     } :data
@@ -36,6 +36,8 @@ SECTIONS
         *(COMMON)
         *(.bss .bss.*)
     } :data
+
+    _kernel_end = .;
 
     /DISCARD/ :
     {

@@ -1,130 +1,92 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 #[link_section = ".multiboot"]
 #[used]
 static MULTIBOOT_HEADER: [u32; 3] = [
     0x1badb002,                    // magic
-    0,                             // flags
-    0x1badb002u32.wrapping_neg(),  // checksum
+    3,                             // flags: page-align modules + memory map
+    0x1badb002u32.wrapping_neg().wrapping_sub(3),  // checksum
 ];
 
+
+// 32-bit Multiboot1 entry -> long mode. GRUB enters in 32-bit protected mode,
+// paging off, so the 64-bit kernel needs this trampoline.
+
+// kprint!/kprintln!: formatted console output (serial + VGA)
+macro_rules! kprint {
+    ($($arg:tt)*) => {{
+        let f = $crate::os::irq_save();
+        let _ = core::fmt::Write::write_fmt(&mut $crate::os::Console, format_args!($($arg)*));
+        $crate::os::irq_restore(f);
+    }};
+}
+
+macro_rules! kprintln {
+    () => { kprint!("\n") };
+    ($($arg:tt)*) => {{ kprint!($($arg)*); kprint!("\n"); }};
+}
+
+mod os;
+use os::*;
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn kernel_main(mbi: u64) -> ! {
     com1_init();
+    vga_clear();
     com1_write_string("[BOOT]\n");
     com1_write_string("RUST OS v0.1.0\n");
     com1_write_string("HALT\n");
 
-    vga_write_str(0, 0, "RUST OS v0.1.0");
+
+    com1_write_string("[GDT]\n"); // GDT now loaded by the boot stub (64-bit long mode)
+    com1_write_string("[LONG]\n");
+
+    parse_memory_map(mbi);
+    fs_init(mbi);
+    mm_init();
+    com1_write_string("[MM] usable KiB=");
+    com1_write_dec(unsafe { TOTAL_RAM } / 1024);
+    com1_write_string(" heap KiB=");
+    com1_write_dec((heap_free_bytes() / 1024) as u64);
+    com1_write_string("\n");
 
     load_gdt();
-    com1_write_string("[GDT]\n");
-
-    loop {
-        unsafe {
-            core::arch::asm!("hlt", options(nomem, nostack, preserves_flags));
+    com1_write_string("[GDT2+TSS]\n");
+    load_idt();
+    set_present(0, false); // null page unmapped: null derefs fault
+    com1_write_string("[PAGING] null page unmapped\n");
+    sched_init();
+    com1_write_string("[IDT]\n");
+    unsafe { core::arch::asm!("int3") };
+    com1_write_string("[BP-RETURNED]\n");
+    pic_pit_init();
+    unsafe { PREEMPT = true; core::arch::asm!("sti") };
+    com1_write_string("[IRQ ON]\n");
+    if virtio_blk_init() {
+        kprintln!("[BLK] virtio-blk: {} sectors ({} KiB)", blk_sectors(), blk_sectors() / 2);
+        match disk_load() {
+            Ok(n) => kprintln!("[FS] loaded {} file(s) from disk", n),
+            Err(e) => kprintln!("[FS] disk load failed: {}", e),
         }
+    } else {
+        kprintln!("[BLK] no virtio-blk device");
     }
-}
-
-fn com1_init() {
-    const COM1_PORT: u16 = 0x3F8;
-    unsafe {
-        outb(COM1_PORT + 1, 0x00); // disable interrupts
-        outb(COM1_PORT + 3, 0x80); // DLAB on
-        outb(COM1_PORT + 0, 0x03); // divisor lo (38400 baud)
-        outb(COM1_PORT + 1, 0x00); // divisor hi
-        outb(COM1_PORT + 3, 0x03); // 8N1
-        outb(COM1_PORT + 2, 0xC7); // FIFO
-        outb(COM1_PORT + 4, 0x0B); // OUT2|DTR|RTS
+    if option_env!("TRIGGER_DE").is_some() {
+        unsafe { core::arch::asm!("xor edx, edx", "xor ecx, ecx", "div ecx", out("eax") _, out("edx") _, out("ecx") _) };
     }
+
+    shell()
 }
 
-fn com1_write_byte(byte: u8) {
-    const COM1_PORT: u16 = 0x3F8;
-    unsafe {
-        while inb(COM1_PORT + 5) & 0x20 == 0 {}
-        outb(COM1_PORT, byte);
-    }
-}
-
-fn com1_write_string(s: &str) {
-    for &byte in s.as_bytes() {
-        com1_write_byte(byte);
-    }
-}
-
-unsafe fn outb(port: u16, val: u8) {
-    core::arch::asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
-}
-
-unsafe fn inb(port: u16) -> u8 {
-    let val: u8;
-    core::arch::asm!("in al, dx", in("dx") port, out("al") val, options(nomem, nostack, preserves_flags));
-    val
-}
-
-fn vga_write_str(row: usize, col: usize, s: &str) {
-    let vga_buffer = 0xb8000 as *mut u8;
-    let offset = (row * 80 + col) * 2;
-    for (i, &byte) in s.as_bytes().iter().enumerate() {
-        unsafe {
-            *vga_buffer.add(offset + i * 2) = byte;        // character
-            *vga_buffer.add(offset + i * 2 + 1) = 0x0F;    // attribute (white on black)
-        }
-    }
-}
-
-#[repr(C, packed)]
-struct Gdtr {
-    limit: u16,
-    base: u64,
-}
-
-#[repr(C, align(8))]
-struct Gdt {
-    null: u64,
-    code: u64,
-    data: u64,
-}
-
-static GDT: Gdt = Gdt {
-    null: 0x0000000000000000,
-    code: 0x00209a0000000000,  // 64-bit code
-    data: 0x00CF92000000FFFF,  // flat data
-};
-
-fn load_gdt() {
-    // Phase 6 A1: lgdt (physical base) + ds/es/ss reload, flat data desc; no CS reload
-    let virt_addr = &GDT as *const Gdt as usize;
-    let phys_addr = virt_addr - 0xffff_ffff_8000_0000;
-
-    let gdtr = Gdtr {
-        limit: 23,  // 3 entries * 8 bytes - 1
-        base: phys_addr as u64,
-    };
-
-    unsafe {
-        core::arch::asm!(
-            "lgdt [rax]",
-            in("rax") &gdtr,
-            options(nostack)
-        );
-        core::arch::asm!(
-            "mov ss, ax
-             mov ds, ax
-             mov es, ax",
-            in("ax") 0x10u16,
-            options(nostack)
-        );
-    }
-}
 
 #[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    com1_write_string("PANIC\n");
+fn panic(info: &core::panic::PanicInfo) -> ! {
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)) };
+    kprintln!("PANIC: {}", info);
     loop {
-        unsafe { core::arch::asm!("hlt", options(nomem, nostack, preserves_flags)) }
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
     }
 }

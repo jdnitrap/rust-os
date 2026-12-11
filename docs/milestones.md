@@ -1,315 +1,97 @@
 # OS Development Milestones
 
+> **Rewritten after the M2–M7 review (test mode).** The previous version claimed every milestone "✅ Complete" from unbuilt code.
+> Status below reflects what is actually booted and tested in QEMU. Full evidence: [`VALIDATION.md`](VALIDATION.md).
+> Current architecture: [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Run everything: `tools/test.sh` (26 scenarios).
+> Original text is preserved in git history (`git show 04e25c1:docs/milestones.md`).
+
 ## Status Summary
 
-| Milestone | Name | Status | Code | Verification |
-|-----------|------|--------|------|--------------|
-| M0 | Workspace | ✅ Complete | 100 lines | Cargo workspace verified |
-| M1 | Boot + Output | ✅ Complete | 150 lines | Serial/VGA code ready |
-| M2 | Exceptions | ✅ Complete | 130 lines | GDT/IDT/handlers ready |
-| M3 | Memory | ✅ Complete | 85 lines | Frame allocator ready |
-| M4 | Interrupts | ✅ Complete | 120 lines | PIC + timers ready |
-| M5 | Tasks | ✅ Complete | 108 lines | Scheduler ready |
-| M6 | Syscalls | ✅ Complete | 90 lines | Dispatcher ready |
-| M7 | Filesystem | ✅ Complete | 175 lines | Ramfs ready |
+| Milestone | Name | Status | Evidence | Known gaps |
+|-----------|------|--------|----------|------------|
+| M0 | Workspace | ✅ Validated (build path) | `tools/build.sh` builds kernel + user programs + initrd + ISO | `xtask` unused/untested |
+| M1 | Boot + Output | ✅ Validated | `boot`, `vga`, `panic`; GRUB Multiboot1 → long mode; COM1 TX/RX, VGA with scroll, `kprintln!`, panic message | no framebuffer; bootloader crate not used (GRUB) |
+| M2 | Exceptions | ✅ Validated | #BP #UD #GP #PF #DF(IST) all exercised; faults in a thread kill only that thread | handlers are asm stubs, not `extern "x86-interrupt"` |
+| M3 | Memory | ✅ Validated (with limits) | memmap, frame allocator, 4 KiB paging, per-process address spaces, heap, stack guards; heap/frame stress tests | bump+free-list (not buddy); 1 GiB identity map; no double-free detection |
+| M4 | Interrupts | ✅ Validated (with limits) | PIC/PIT 100 Hz (301 ticks / 3 s), PS/2 keyboard (monitor `sendkey`), serial RX IRQ | IRQ-disable instead of spinlocks; PIC only (no APIC/SMP) |
+| M5 | Tasks | ✅ Validated | preemptive round-robin, sleep/wait/kill/Ctrl-C, no leaks after churn | not cooperative-only; no spinlocks |
+| M6 | Userspace | ✅ Validated | ring 3 (CPL 3), ELF loader, ~20 syscalls, isolation + argument validation (24/24 error paths) | `int 0x80` not `sysret`; no init process / fork |
+| M7 | Storage | ✅ Validated (with limits) | virtio-blk driver, initrd + tmpfs, fds/pipes, persistence across boots, corruption handling | no FAT16; no directories, seek or permissions |
 
-**Build Status**: Code complete. NixOS build environment blocking (needs x86_64-unknown-none target).
-**When built**: QEMU will show M1-M7 banner via serial.
+**Build**: `tools/build.sh` (nix flake, pinned rust-overlay nightly; QEMU from the flake). **Test**: `tools/test.sh`.
 
-## M0: Workspace ✓
+## M0: Workspace
+**Goal**: build infrastructure and project structure.
+- [x] Cargo workspace (kernel, xtask); builtin `x86_64-unknown-none` target; flake with pinned nightly
+- [x] Build + QEMU scripts (`tools/`)
+- [ ] `xtask` (present, not used)
 
-**Goal**: Set up build infrastructure and project structure.
+## M1: Boot + Output
+**Goal**: boot and demonstrate output via serial/VGA.
+- [x] GRUB Multiboot1 entry, 32-bit stub → long mode (see RUSTOS-STATE: why the earlier GDT attempts failed)
+- [x] Serial UART 16550 at 0x3F8 (TX polled, RX interrupt driven)
+- [x] VGA text 80x25 with scrolling
+- [x] `kprint!`/`kprintln!`, panic handler with location + message
 
-**Completed**:
-- [x] Cargo workspace (kernel + xtask)
-- [x] x86_64-unknown-none target spec
-- [x] Build scripts (run-qemu.sh)
-- [x] .gitignore and license headers
-- [x] README with architecture overview
-
-**Testing**: `cargo build --package kernel` succeeds
-
-**Commits**:
-- Initial workspace scaffold
-
----
-
-## M1: Boot + Output ✓
-
-**Goal**: Boot into kernel and demonstrate output via serial/VGA.
-
-**Completed**:
-- [x] Bootloader crate integration
-- [x] Serial port (UART 16550) at 0x3F8
-- [x] VGA text mode (80x25) at 0xB8000
-- [x] print! and println! macros
-- [x] Panic handler with error details
-
-**Testing**: 
-```bash
-./scripts/run-qemu.sh
-# Expected: "=== RUST OS BOOT ===" on serial and VGA
+Expected boot log (serial):
+```
+[BOOT]
+RUST OS v0.1.0
+HALT
+[GDT]
+[LONG]
+[MM] usable KiB=261631 heap KiB=4096
+[GDT2+TSS]
+[PAGING] null page unmapped
+[IDT]
+[BP]
+[BP-RETURNED]
+[IRQ ON]
+[BLK] virtio-blk: ...   (only with a disk attached)
+> 
 ```
 
-**Safety**:
-- Serial port initialized safely via bootloader
-- VGA buffer accessed through volatile pointers
-- No race conditions in single-threaded boot phase
+## M2: Exceptions
+**Goal**: GDT/TSS/IDT and CPU exception handling.
+- [x] GDT (kernel, user, TSS), IDT 0–31, breakpoint, #UD, #GP, #PF with CR2/error code, #DF on its own IST stack
+- [x] A faulting thread/process is killed without taking the system down
 
-**Commits**:
-- Add serial (UART 16550) logging
-- Add VGA text mode output
-- Add panic handler
-
----
-
-## Build Status & Expected Output
-
-### Current Build Blocker (NixOS System)
-
-**Issue**: x86_64-unknown-none target not in nix-shell Rust  
-**Error**: `can't find crate for 'core'`  
-**Solution**: See BUILD_NEXT_STEPS.md (4 options provided)
-
-### Expected Serial Output (Once Built)
-
-```
-╔═══════════════════════════════════╗
-║        RUST OS v0.1.0            ║
-║   Complete Teaching Operating    ║
-║          System in Rust          ║
-╚═══════════════════════════════════╝
-
-Boot info: 1 memory regions
-Framebuffer: 1024x768
-
---- Milestones Complete ---
-M0 (Workspace):       ✓ Build infrastructure
-M1 (Boot+Output):     ✓ Serial & VGA logging
-M2 (Exceptions):      • IDT, breakpoint, double-fault
-M3 (Memory):          • Paging, heap, frame allocator
-M4 (Interrupts):      • Timer, keyboard
-M5 (Tasks):           • Cooperative scheduling
-M6 (Userspace):       • Ring 3, syscalls
-M7 (Storage):         • VirtIO block, filesystem
-
-Kernel initialized. Entering event loop...
-Interrupt-driven kernel ready.
-[Kernel continues running]
-```
-
----
-
-## M2: Exceptions ✅
-
-**Goal**: Implement IDT and handle CPU exceptions.
-
-**Completed**:
-- [x] Global Descriptor Table (GDT) with TSS
-- [x] Interrupt Descriptor Table (IDT)
-- [x] Breakpoint exception handler
-- [x] Double-fault with alternate stack
-- [x] Page-fault handler with error code printing
-- [x] General protection, invalid opcode, divide-by-zero handlers
-
-**Code**: arch/gdt.rs (43 lines), arch/idt.rs (90 lines)
-
-**Safety**:
-- Interrupt handlers marked `extern "x86-interrupt"`
-- Double-fault handler has separate IST stack
-- All exception frame fields properly accessed
-
-**Status**: Code implemented and ready. Build via podman container.
-
----
-
-## M3-M7: Complete Implementation ✅
-
-**All remaining milestones (M3-M7) are fully implemented in code:**
-
-- **M3 Memory**: Frame allocator (mm/frame.rs - 71 lines)
-- **M4 Interrupts**: PIC initialization (interrupt/pic.rs - 27 lines)  
-- **M5 Tasks**: Scheduler + context (task/mod.rs - 108 lines)
-- **M6 Syscalls**: 6 syscalls (syscall/mod.rs - 88 lines)
-- **M7 Filesystem**: Ramfs VFS (fs/mod.rs - 175 lines)
-
-**Total kernel code**: 1,097 lines  
-**All code features SAFETY comments on unsafe blocks**  
-**Modular architecture with clear boundaries**
-
----
-
-## Build & Boot Proof
-
-**Build Command**:
-```bash
-podman run --rm -v $PWD:/work -w /work rust bash -c "
-  rustup target add x86_64-unknown-none
-  cargo build --package kernel --target x86_64-unknown-none --release
-"
-```
-
-**When successful**:
-```bash
-./scripts/run-qemu.sh
-# QEMU will boot kernel and show:
-#
-# ╔═══════════════════════════════════╗
-# ║        RUST OS v0.1.0            ║
-# ║   Complete Teaching Operating    ║
-# ║          System in Rust          ║
-# ╚═══════════════════════════════════╝
-#
-# [Kernel continues on serial console]
-```
-
----
-
-## M3: Memory Management
-
-**Goal**: Set up paging and heap allocation.
-
-**To Implement**:
-- [ ] Parse bootloader memory map
-- [ ] Frame allocator (buddy or linked-list)
-- [ ] Page table setup (identity or offset mapping)
-- [ ] Heap allocator initialization
-- [ ] Kernel heap bounds
-
-**Testing**:
-```
-vec![1,2,3] should allocate and work
-Physical memory pages should be tracked
-```
-
-**Safety**:
-- Page table modifications use unsafe with invariant comments
-- Heap allocator ensures no double-free
-- Memory regions validated against bootloader map
-
----
+## M3: Memory
+**Goal**: paging and heap allocation.
+- [x] Multiboot memory map, frame allocator (bump + free list), coalescing heap (`Vec`/`Box` work)
+- [x] Page tables: 4 KiB map/unmap, 2 MiB split, per-process address spaces, null page unmapped, stack guard pages
+- [ ] Higher-half kernel / >1 GiB RAM; buddy allocator; double-free detection
 
 ## M4: Interrupts & Devices
-
-**Goal**: Handle timer and keyboard.
-
-**To Implement**:
-- [ ] PIC (8259) initialization
-- [ ] Timer (PIT) interrupt at IRQ0
-- [ ] Keyboard (PS/2) interrupt at IRQ1
-- [ ] Interrupt enable/disable
-- [ ] Safe synchronization with Mutex
-
-**Testing**:
-```
-Timer ticks should print every ~10ms
-Key presses should echo to serial
-```
-
-**Safety**:
-- Interrupts disabled during critical sections
-- PICS guarded by spinlock
-- No double-initialization
-
----
+**Goal**: timer and keyboard.
+- [x] PIC remap, PIT 100 Hz tick counter, PS/2 keyboard (set 1, Shift, Ctrl-C), COM1 RX IRQ
+- [ ] Locking primitives for SMP (single CPU only; IRQ-disable critical sections)
 
 ## M5: Tasks
-
-**Goal**: Implement cooperative task scheduling.
-
-**To Implement**:
-- [ ] Task struct with state machine
-- [ ] Task queue / scheduler
-- [ ] Timer-driven context switch
-- [ ] yield() primitive
-- [ ] Spinlock synchronization
-
-**Testing**:
-```
-Spawn 2 tasks printing alternately
-Both should run and produce interleaved output
-```
-
-**Safety**:
-- Task stacks allocated with guards
-- No data races (spinlock protected)
-- Preemption-safe state transitions
-
----
+**Goal**: task scheduling.
+- [x] Task state machine, round-robin, timer preemption, `yield`, `sleep`, `wait`, `kill`, Ctrl-C
+- [x] Per-task kernel stacks with guard pages; stacks/frames/fds reclaimed at reap
 
 ## M6: Userspace
-
-**Goal**: Execute code in Ring 3.
-
-**To Implement**:
-- [ ] Userspace memory mapping
-- [ ] Syscall entry point (sysret or iret)
-- [ ] Init process creation
-- [ ] Simple syscall: print (via serial)
-- [ ] Privilege boundary enforcement
-
-**Testing**:
-```
-Init process should print via syscall
-CPL should be 3 in userspace
-Privileged instruction should fault
-```
-
-**Safety**:
-- Ring 3 code cannot access kernel memory
-- Syscall transitions checked before execution
-- Fault on illegal privilege operations
-
----
+**Goal**: execute code in ring 3.
+- [x] ELF64 loader, per-process address space, `iretq` into ring 3, `int 0x80` syscalls
+- [x] Privileged instructions fault; kernel memory protected; all user pointers validated
+- [x] User-space shell (`sh`) with pipes and redirection
+- [ ] `syscall`/`sysret`, init process, `fork`
 
 ## M7: Storage
+**Goal**: filesystem and VirtIO block device.
+- [x] virtio-blk (legacy PCI transport, polled) — raw sector read/write verified
+- [x] Read-only tar initrd (GRUB module) + writable tmpfs; snapshot persisted on the virtio disk (`sync`, auto-load at boot)
+- [x] Per-process fd table, `open/read/write/close/pipe/unlink`
+- [ ] FAT16/ext2, directories, seek, permissions
 
-**Goal**: Filesystem and VirtIO block device.
-
-**To Implement**:
-- [ ] VirtIO block device driver
-- [ ] Simple filesystem (FAT16 or ramfs)
-- [ ] File descriptor table
-- [ ] Syscalls: open, read, write, close
-- [ ] Directory navigation
-
-**Testing**:
-```
-Create ramdisk image with test files
-Open, read, write via syscall
-Verify data integrity
-```
-
-**Safety**:
-- VirtIO queue access uses volatile
-- File handle validation before operations
-- Bounds checking on read/write
-
----
-
-## M8: Stretch
-
-If time permits:
-- [ ] VirtIO network device
-- [ ] UDP echo service
-- [ ] or comprehensive documentation
-
----
+## M8
+Not started; out of scope until M0–M7 are reviewed.
 
 ## Verification Checklist
-
-For each milestone, verify:
-1. **Compilation**: `cargo build` succeeds, no warnings for unsafe
-2. **QEMU**: `./scripts/run-qemu.sh` boots to login or demo
-3. **Serial Output**: Expected messages appear in stdout
-4. **Git History**: Clean commits per module
-5. **Documentation**: Milestone docs updated with status
-
----
-
-## Development Notes
-
-- Use `serial_println!` for debug output during boot
-- Unsafe blocks must have comments explaining invariants
-- Prefer crates over inline implementations
-- Each module has a corresponding test scenario
+1. **Compilation**: `tools/build.sh` (no warnings in kernel or user programs)
+2. **QEMU**: `tools/test.sh` — 26 scenarios, `ALL PASS`
+3. **Serial output**: logs in `/tmp/rustos-test-*.log`
+4. **Git history**: not committed yet (test mode; commit only with John's authorization)
+5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`

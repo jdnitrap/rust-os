@@ -1,0 +1,266 @@
+#![allow(unused_imports, static_mut_refs, dead_code)]
+use super::*;
+
+// ---------------- scheduler: kernel threads, round-robin, timer preemption ----------------
+core::arch::global_asm!(r#"
+.section .text
+.code64
+.global switch_to
+switch_to:                       # rdi = &mut old_rsp, rsi = new_rsp
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rdi], rsp
+    mov rsp, rsi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+.global task_trampoline
+task_trampoline:                 # r12 = entry fn
+    sti
+    call r12
+    call task_exit
+3:  hlt
+    jmp 3b
+"#);
+
+extern "C" {
+    pub fn switch_to(old: *mut u64, new: u64);
+    pub fn task_trampoline();
+}
+
+pub const T_READY: u8 = 0;
+pub const T_DEAD: u8 = 1;
+pub const T_REAPED: u8 = 2;
+pub const T_SLEEP: u8 = 3;
+
+pub struct Task {
+    pub rsp: u64,
+    pub state: u8,
+    pub name: &'static str,
+    pub stack: alloc::vec::Vec<u8>,
+    pub wake: u64,
+    pub ktop: u64,
+    pub arg: u64,
+    pub cr3: u64,
+    pub brk: u64,
+    pub guard: u64,
+    pub in_kernel: bool,
+    pub killed: bool,
+    pub fds: alloc::vec::Vec<Option<Fd>>,
+    pub uframes: alloc::vec::Vec<u64>,
+    pub cmdline: alloc::string::String,
+}
+
+pub static mut TASKS: alloc::vec::Vec<Task> = alloc::vec::Vec::new();
+pub static mut CURRENT: usize = 0;
+pub static mut PREEMPT: bool = false;
+pub const STACK_SIZE: usize = 16 * 1024;
+const GUARD: usize = 4096;
+
+pub fn sched_init() {
+    unsafe {
+        KERNEL_CR3 = current_root();
+        let f = irq_save();
+        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp: 0, state: T_READY, name: "shell", stack: alloc::vec::Vec::new(), wake: 0, ktop: 0, arg: 0, cr3: 0, brk: 0, guard: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), uframes: alloc::vec::Vec::new(), cmdline: alloc::string::String::new() });
+        irq_restore(f);
+    }
+}
+
+pub fn spawn(name: &'static str, entry: extern "C" fn()) { spawn_arg(name, entry, 0); }
+
+pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize {
+    unsafe {
+        let f = irq_save();
+        // [pad][guard page (unmapped)][STACK_SIZE usable] -- overflow hits the guard instead of the heap
+        let mut stack = alloc::vec![0u8; STACK_SIZE + 2 * GUARD];
+        let base = stack.as_mut_ptr() as u64;
+        let guard = (base + 0xfff) & !0xfff;
+        let top = (base + (STACK_SIZE + 2 * GUARD) as u64) & !15;
+        set_present(guard, false);
+        let rsp = top - 72;
+        let w = rsp as *mut u64;
+        for i in 0..6 { *w.add(i) = 0; }
+        *w.add(3) = entry as u64;                         // r12 (pop order: r15 r14 r13 r12 rbp rbx)
+        *w.add(6) = task_trampoline as u64;               // return address
+        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg, cr3: 0, brk: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), uframes: alloc::vec::Vec::new(), cmdline: alloc::string::String::new() });
+        let pid = (&*core::ptr::addr_of!(TASKS)).len() - 1;
+        irq_restore(f);
+        pid
+    }
+}
+
+/// Must be called with interrupts disabled.
+pub fn schedule() {
+    unsafe {
+        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let n = tasks.len();
+        let cur = CURRENT;
+        let now = ticks();
+        for i in 0..n {
+            if tasks[i].state == T_SLEEP && tasks[i].wake <= now {
+                tasks[i].state = T_READY;
+            }
+            if i != cur && tasks[i].state == T_DEAD {
+                user_free(&mut tasks[i]);
+                if tasks[i].guard != 0 { set_present(tasks[i].guard, true); tasks[i].guard = 0; }
+                tasks[i].stack = alloc::vec::Vec::new();
+                tasks[i].state = T_REAPED;
+            }
+        }
+        if n < 2 { return; }
+        let mut next = cur;
+        loop {
+            next = (next + 1) % n;
+            if tasks[next].state == T_READY { break; }
+            if next == cur { return; }
+        }
+        if next == cur { return; }
+        CURRENT = next;
+        let old = &mut tasks[cur].rsp as *mut u64;
+        let new = tasks[next].rsp;
+        if tasks[next].ktop != 0 { TSS.rsp[0] = tasks[next].ktop; }
+        let target = if tasks[next].cr3 != 0 { tasks[next].cr3 } else { KERNEL_CR3 };
+        if target != current_root() { write_cr3(target); }
+        switch_to(old, new);
+    }
+}
+
+pub fn yield_now() {
+    let f = irq_save();
+    schedule();
+    irq_restore(f);
+}
+
+#[no_mangle]
+pub extern "C" fn task_exit() {
+    unsafe {
+        let f = irq_save();
+        (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].state = T_DEAD;
+        irq_restore(f);
+        close_all_fds(CURRENT);
+    }
+    loop {
+        yield_now();
+        // nothing else runnable (e.g. exiting from a syscall with IF=0): idle until a tick
+        // so sleepers can wake instead of spinning with interrupts disabled
+        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nostack)) };
+    }
+}
+
+/// Block the calling thread for `n` timer ticks (10 ms each).
+pub fn sleep_ticks(n: u64) {
+    unsafe {
+        let f = irq_save();
+        {
+            let t = &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT];
+            t.wake = ticks() + n;
+            t.state = T_SLEEP;
+        }
+        loop {
+            schedule();
+            if (&*core::ptr::addr_of!(TASKS))[CURRENT].state == T_READY { break; }
+            // nothing runnable: idle until the next interrupt
+            core::arch::asm!("sti", "hlt", "cli", options(nostack));
+        }
+        irq_restore(f);
+    }
+}
+
+pub fn ticks() -> u64 { unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TICKS)) } }
+
+pub fn worker(tag: &str, n: u64) {
+    for i in 0..n {
+        com1_write_string(tag);
+        com1_write_string(" step ");
+        com1_write_dec(i);
+        com1_write_string("\n");
+        sleep_ticks(20); // 200 ms, blocked (not spinning)
+    }
+}
+pub extern "C" fn worker_a() { worker("  [A]", 5); }
+pub extern "C" fn worker_b() { worker("  [B]", 5); }
+pub extern "C" fn worker_c() { worker("  [C]", 5); }
+
+
+pub extern "C" fn crash_thread() {
+    com1_write_string("crash thread: dereferencing null\n");
+    unsafe { core::ptr::write_volatile(0 as *mut u8, 1) };
+    com1_write_string("unreachable\n");
+}
+
+/// Block until thread `pid` has exited. Returns false for an invalid pid.
+pub fn wait_pid(pid: usize) -> bool {
+    loop {
+        let st = unsafe {
+            let f = irq_save();
+            let t = &*core::ptr::addr_of!(TASKS);
+            let r = if pid < t.len() { Some(t[pid].state) } else { None };
+            irq_restore(f);
+            r
+        };
+        match st {
+            None => return false,
+            Some(T_DEAD) | Some(T_REAPED) => return true,
+            _ => { if cur_killed() { return false; } sleep_ticks(1) }
+        }
+    }
+}
+
+pub fn cur_killed() -> bool {
+    unsafe { (&*core::ptr::addr_of!(TASKS))[CURRENT].killed }
+}
+
+/// Kill user process `i`. If it is inside the kernel (syscall) it is flagged and exits at the next
+/// safe point; otherwise it is terminated immediately. Caller has IRQs off.
+pub fn kill_task(i: usize) -> bool {
+    unsafe {
+        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        if i >= tasks.len() { return false; }
+        let t = &mut tasks[i];
+        if t.cr3 == 0 || t.state == T_DEAD || t.state == T_REAPED { return false; }
+        if t.in_kernel {
+            t.killed = true;
+            if t.state == T_SLEEP { t.state = T_READY; }
+        } else {
+            t.state = T_DEAD;
+            close_all_fds(i);
+            if i == CURRENT { RESCHED = true; }
+        }
+        true
+    }
+}
+
+/// Ctrl-C: kill every live user process except shells ("sh"). Runs in IRQ context.
+pub fn ctrl_c() {
+    unsafe {
+        com1_write_string("^C\n");
+        let n = (&*core::ptr::addr_of!(TASKS)).len();
+        for i in 0..n {
+            let skip = (&*core::ptr::addr_of!(TASKS))[i].name == "sh";
+            if !skip { kill_task(i); }
+        }
+        RESCHED = true;
+    }
+}
+
+#[inline(never)]
+#[allow(unconditional_recursion)]
+fn recurse(n: u64) -> u64 {
+    let buf = [n as u8; 512];
+    core::hint::black_box(&buf);
+    recurse(n + 1) + buf[0] as u64
+}
+pub extern "C" fn overflow_thread() {
+    kprintln!("overflow thread: recursing until the guard page");
+    let r = recurse(0);
+    kprintln!("unreachable {}", r);
+}
