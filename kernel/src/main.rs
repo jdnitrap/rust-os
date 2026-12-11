@@ -96,13 +96,17 @@ static GDT: Gdt = Gdt {
 };
 
 fn load_gdt() {
+    // Calculate physical address (subtract higher-half offset)
+    let virt_addr = &GDT as *const Gdt as usize;
+    let phys_addr = virt_addr - 0xffffffff80000000;
+
     let gdtr = Gdtr {
         limit: 23,  // 3 entries * 8 bytes - 1
-        base: &GDT as *const Gdt as u64,
+        base: phys_addr as u64,
     };
 
     unsafe {
-        // Load GDT using memory operand
+        // Load GDT using memory operand with physical address
         core::arch::asm!(
             "lgdt [rax]",
             in("rax") &gdtr,
@@ -114,6 +118,15 @@ fn load_gdt() {
              mov ds, ax
              mov es, ax",
             in("ax") 0x10u16,
+            options(nostack)
+        );
+        // Reload CS with far return to selector 0x08
+        core::arch::asm!(
+            "lea rax, [rip + 2f]
+             push 0x08
+             push rax
+             retfq
+            2:",
             options(nostack)
         );
     }
