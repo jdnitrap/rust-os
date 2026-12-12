@@ -43,3 +43,7 @@ pub mod tcp;
 pub use tcp::*;
 pub mod caps;
 pub use caps::*;
+pub mod status;
+pub use status::*;
+pub mod power;
+pub use power::*;

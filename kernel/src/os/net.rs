@@ -40,7 +40,7 @@ pub static mut UDP: Vec<Option<UdpSock>> = Vec::new();
 /// Network state accessor (single CPU; callers hold IRQs off or run in the net thread).
 pub fn net() -> &'static mut NetState { unsafe { &mut *core::ptr::addr_of_mut!(NET) } }
 fn udp_table() -> &'static mut Vec<Option<UdpSock>> { unsafe { &mut *core::ptr::addr_of_mut!(UDP) } }
-static mut NEXT_EPHEMERAL: u16 = 49152;
+static NEXT_EPHEMERAL: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(49152);
 
 fn be16(b: &[u8], o: usize) -> u16 { u16::from_be_bytes([b[o], b[o + 1]]) }
 fn be32(b: &[u8], o: usize) -> u32 { u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
@@ -191,7 +191,10 @@ pub fn udp_open(port: u16) -> Option<usize> {
     let f = irq_save();
     let udp = udp_table();
     let port = if port != 0 { port } else {
-        unsafe { NEXT_EPHEMERAL = if NEXT_EPHEMERAL >= 65000 { 49152 } else { NEXT_EPHEMERAL + 1 }; NEXT_EPHEMERAL }
+        let n = NEXT_EPHEMERAL.load(core::sync::atomic::Ordering::Relaxed);
+        let n = if n >= 65000 { 49152 } else { n + 1 };
+        NEXT_EPHEMERAL.store(n, core::sync::atomic::Ordering::Relaxed);
+        n
     };
     let r = if udp.iter().flatten().any(|s| s.port == port) { None } else {
         let s = UdpSock { port, rxq: VecDeque::new(), refs: 1 };

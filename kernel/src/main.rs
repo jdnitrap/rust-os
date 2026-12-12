@@ -64,12 +64,13 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     unsafe { core::arch::asm!("int3") };
     com1_write_string("[BP-RETURNED]\n");
     pic_pit_init();
-    unsafe { PREEMPT = true; core::arch::asm!("sti") };
+    PREEMPT.store(true, core::sync::atomic::Ordering::Relaxed);
+    unsafe { core::arch::asm!("sti") };
     com1_write_string("[IRQ ON]\n");
     time_init();
     caps_init();
     entropy_init();
-    { let (y, mo, d, h, mi, se) = civil_from_unix(unix_time()); kprintln!("[TIME] {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (rdrand={})", y, mo, d, h, mi, se, unsafe { RDRAND_OK } as u8); }
+    { let (y, mo, d, h, mi, se) = civil_from_unix(unix_time()); kprintln!("[TIME] {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (rdrand={})", y, mo, d, h, mi, se, RDRAND_OK.load(core::sync::atomic::Ordering::Relaxed) as u8); }
     pci_scan();
     if virtio_net_init() {
         let m = nic_mac();
@@ -84,6 +85,7 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
             Ok(n) => kprintln!("[FS] loaded {} file(s) from disk", n),
             Err(e) => kprintln!("[FS] disk load failed: {}", e),
         }
+        spawn("syncd", syncd_thread);
     } else {
         kprintln!("[BLK] no virtio-blk device");
     }
@@ -91,6 +93,8 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         unsafe { core::arch::asm!("xor edx, edx", "xor ecx, ecx", "div ecx", out("eax") _, out("edx") _, out("ecx") _) };
     }
 
+    ready_banner();
+    init_loop(); // returns only if the image has no /etc/init (or it is unusable)
     shell()
 }
 

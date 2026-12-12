@@ -1,31 +1,16 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
-
-pub static mut SER_BUF: [u8; 256] = [0; 256];
-pub static mut SER_HEAD: usize = 0;
-pub static mut SER_TAIL: usize = 0;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// Next byte received on COM1 (filled by the IRQ4 handler).
-pub fn com1_read_byte() -> Option<u8> {
-    unsafe {
-        let tail = core::ptr::read_volatile(&raw const SER_TAIL);
-        if tail == core::ptr::read_volatile(&raw const SER_HEAD) { return None; }
-        let c = SER_BUF[tail];
-        core::ptr::write_volatile(&raw mut SER_TAIL, (tail + 1) % 256);
-        Some(c)
-    }
-}
+pub fn com1_read_byte() -> Option<u8> { SERIAL_IN.pop() }
 
 /// IRQ4: drain the UART; Ctrl-C (0x03) is not queued but interrupts foreground processes.
 pub fn serial_irq() {
-    unsafe {
-        while inb(0x3F8 + 5) & 1 != 0 {
-            let c = inb(0x3F8);
-            if c == 3 { ctrl_c(); continue; }
-            let h = SER_HEAD;
-            let next = (h + 1) % 256;
-            if next != SER_TAIL { SER_BUF[h] = c; core::ptr::write_volatile(&raw mut SER_HEAD, next); }
-        }
+    while unsafe { inb(0x3F8 + 5) } & 1 != 0 {
+        let c = unsafe { inb(0x3F8) };
+        if c == 3 { ctrl_c(); continue; }
+        SERIAL_IN.push(c);
     }
 }
 
@@ -49,19 +34,21 @@ pub fn com1_write_byte(byte: u8) {
         while inb(COM1_PORT + 5) & 0x20 == 0 {}
         outb(COM1_PORT, byte);
     }
+    KLOG.push(byte);
     vga_putc(byte);
 }
 
 // ---- VGA text console (80x25) ----
-pub static mut CUR_ROW: usize = 0;
-pub static mut CUR_COL: usize = 0;
+static CUR_ROW: AtomicUsize = AtomicUsize::new(0);
+static CUR_COL: AtomicUsize = AtomicUsize::new(0);
 
 pub fn vga_clear() {
     let vga = 0xb8000 as *mut u16;
     for i in 0..80 * 25 {
         unsafe { vga.add(i).write_volatile(0x0F20) };
     }
-    unsafe { CUR_ROW = 0; CUR_COL = 0; }
+    CUR_ROW.store(0, Ordering::Relaxed);
+    CUR_COL.store(0, Ordering::Relaxed);
 }
 
 pub fn vga_scroll() {
@@ -78,22 +65,24 @@ pub fn vga_scroll() {
 
 pub fn vga_putc(c: u8) {
     let vga = 0xb8000 as *mut u16;
-    unsafe {
-        match c {
-            b'\n' => { CUR_COL = 0; CUR_ROW += 1; }
-            b'\r' => { CUR_COL = 0; }
-            8 => { if CUR_COL > 0 { CUR_COL -= 1; } }
-            c => {
-                vga.add(CUR_ROW * 80 + CUR_COL).write_volatile(0x0F00 | c as u16);
-                CUR_COL += 1;
-                if CUR_COL >= 80 { CUR_COL = 0; CUR_ROW += 1; }
-            }
-        }
-        if CUR_ROW >= 25 {
-            vga_scroll();
-            CUR_ROW = 24;
+    let mut row = CUR_ROW.load(Ordering::Relaxed);
+    let mut col = CUR_COL.load(Ordering::Relaxed);
+    match c {
+        b'\n' => { col = 0; row += 1; }
+        b'\r' => { col = 0; }
+        8 => { if col > 0 { col -= 1; } }
+        c => {
+            if row < 25 { unsafe { vga.add(row * 80 + col).write_volatile(0x0F00 | c as u16) }; }
+            col += 1;
+            if col >= 80 { col = 0; row += 1; }
         }
     }
+    if row >= 25 {
+        vga_scroll();
+        row = 24;
+    }
+    CUR_ROW.store(row, Ordering::Relaxed);
+    CUR_COL.store(col, Ordering::Relaxed);
 }
 
 pub fn com1_write_string(s: &str) {

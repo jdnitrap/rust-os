@@ -7,12 +7,19 @@ motd             = "Welcome to RustOS. Generation built from configuration.rusto
 security.default = "strict"            # strict | compat   (policy hook for M12; recorded in /etc/security)
 boot.menu_timeout = 2                  # seconds the GRUB generation menu waits (0 = boot default at once)
 
+# The login session: this program is started at boot (and restarted if it exits) with exactly these capabilities.
+# strict has no ambient authority: the shell can use the network and power off, but cannot read the kernel log or write the disk directly
+# (the system syncs /home and /state in the background and on poweroff).
+init      = "sh"
+init.caps = "fs,spawn,signal,net,power"
+
 # Programs placed in /bin (starter set). Omit a program and it does not exist in this generation.
 packages = [
   "sh", "ls", "cat", "echo", "cp", "mv", "rm", "mkdir", "rmdir", "touch",
   "wc", "upper", "seq", "ps", "kill", "date", "rand", "sync",
   "ifconfig", "ping", "nslookup", "udpecho", "httpget", "httpd",
-  "hello", "count", "pid", "memtest",
+  "hello", "count", "pid", "memtest", "bump", "stress",
+  "status", "dmesg", "uptime", "capsh", "poweroff", "reboot",
 ]
 
 # Extra files baked into the read-only system image (/etc/...). Keys are paths, values are file contents.

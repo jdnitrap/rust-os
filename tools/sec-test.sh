@@ -6,7 +6,7 @@ chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"; fail=0
 ok() { echo "PASS sec:$1"; }
 bad() { echo "FAIL sec:$1 ($2)"; fail=1; }
 RB="python3 tools/rustos-build"
-PKGS='"sh", "ls", "cat", "echo", "touch", "mkdir", "ping", "ifconfig", "capsh", "captest", "sync", "kill", "ps", "forever", "hello", "wc", "date"'
+PKGS='"sh", "ls", "cat", "echo", "touch", "mkdir", "ping", "ifconfig", "capsh", "captest", "sync", "kill", "ps", "forever", "hello", "wc", "date", "dmesg", "status"'
 for prof in strict compat; do
   cat > /tmp/rustos-sec-$prof.rustos <<C
 hostname = "$prof-box"
@@ -43,6 +43,12 @@ echo "$out" | grep -q "touch: cannot create file" && ok "capsh none: touch faile
 echo "$out" | grep -q "caps=14" && echo "$out" | grep -q "write allowed (fs kept)" && echo "$out" | grep -q "net denied" && echo "$out" | grep -q "spawn denied" && ok "captest: strict set is 14 (fs,spawn,signal); after dropping to fs, only fs works" || bad captest "$(echo "$out" | grep -A8 caps=)"
 
 echo "$out" | grep -q "fd write before drop: ok" && echo "$out" | grep -q "fd write after drop: denied" && echo "$out" | grep -q "open-for-write after drop: denied" && ok "caps are enforced on already-open fds (write after dropping fs is denied)" || bad fdcap "$(echo "$out" | grep -E 'fd write|open-for')"
+
+out=$(boot "fg sh;;dmesg;;status;;exit" 3 1.0)
+echo "$out" | grep -q "\[CAP\] deny .* prog=dmesg .*needs=log" && echo "$out" | grep -q "dmesg: permission denied" && ok "strict: the kernel log needs the log capability (dmesg denied + audited)" || bad dmesgdeny "$(echo "$out" | grep -iE 'dmesg|cap')"
+echo "$out" | grep -q "profile=strict" && echo "$out" | grep -q "generation=" && ok "status works without extra rights and shows generation + profile" || bad status "$(echo "$out" | grep -E 'host=')"
+out=$(boot "fg -c log,fs,spawn sh;;dmesg;;exit" 3 1.0)
+echo "$out" | grep -q "^\[BOOT\]" && echo "$out" | grep -q "\[READY\]" && ok "explicit grant (-c log): dmesg returns the retained kernel log" || bad dmesggrant "no log"
 
 out=$(boot "fg -c fs,spawn sh;;forever &;;kill 3;;ps;;exit" 4 1.2)
 echo "$out" | grep -q "\[CAP\] deny .* prog=kill .*needs=signal" && echo "$out" | grep -q "3 forever sleep" && ok "no signal capability: cannot kill another process" || bad signal "$(echo "$out" | grep -iE 'cap|forever')"

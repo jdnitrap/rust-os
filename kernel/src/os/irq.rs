@@ -1,14 +1,17 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-pub static mut TICKS: u64 = 0;
+pub static TICKS: AtomicU64 = AtomicU64::new(0);
+pub static RESCHED: AtomicBool = AtomicBool::new(false);
+pub static PREEMPT: AtomicBool = AtomicBool::new(false);
 
-pub static mut RESCHED: bool = false;
+pub fn ticks() -> u64 { TICKS.load(Ordering::Relaxed) }
 
 pub fn irq_handler(vec: u64) {
     unsafe {
         if vec == 32 {
-            TICKS += 1;
+            TICKS.fetch_add(1, Ordering::Relaxed);
         } else if vec == 33 {
             kbd_irq();
         } else if vec == 36 {
@@ -18,9 +21,8 @@ pub fn irq_handler(vec: u64) {
             outb(0xA0, 0x20);
         }
         outb(0x20, 0x20);
-        let force = RESCHED;
-        RESCHED = false;
-        if force || (vec == 32 && PREEMPT && TICKS % 5 == 0) {
+        let force = RESCHED.swap(false, Ordering::Relaxed);
+        if force || (vec == 32 && PREEMPT.load(Ordering::Relaxed) && ticks() % 5 == 0) {
             schedule();
         }
         // The interrupted task was killed (e.g. Ctrl-C) and nothing else was runnable: idle until it is.

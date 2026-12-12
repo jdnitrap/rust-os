@@ -248,7 +248,7 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
                 None => ERR,
             }
         }
-        11 => if wait_pid(a1 as usize) { unsafe { (&*core::ptr::addr_of!(TASKS))[a1 as usize].exit_code } } else { ERR },
+        11 => wait_code(a1 as usize).unwrap_or(ERR),
         12 => loop {
             if let Some(c) = console_getc() { return c as u64; }
             if cur_interrupted() { return ERR; }
@@ -463,6 +463,22 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             if copy_to_user(a1, &b) { a2 } else { ERR }
         }
         41 => unix_time(),
+        60 => {
+            // klog(buf, cap, skip) -> bytes copied: the retained kernel log from byte `skip` (needs the `log` capability)
+            let log = KLOG.snapshot();
+            let skip = core::cmp::min(a3 as usize, log.len());
+            let n = core::cmp::min(log.len() - skip, a2 as usize);
+            if !user_check(a1, a2, true) || !copy_to_user(a1, &log[skip..skip + n]) { return ERR; }
+            n as u64
+        }
+        62 => poweroff(),
+        63 => reboot(),
+        61 => {
+            // sysinfo(buf, cap) -> length of the status text (same as the kernel shell `status`)
+            let s = status_string();
+            let n = core::cmp::min(s.len() as u64, a2) as usize;
+            if user_check(a1, a2, true) && copy_to_user(a1, &s.as_bytes()[..n]) { n as u64 } else { ERR }
+        }
         _ => ERR,
     }
 }

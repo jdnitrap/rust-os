@@ -7,6 +7,11 @@
 #               one accessor each (net(), tcps()); everything else in net/tcp is safe Rust.
 #   2026-12-12  M12 capabilities + name interning: 53 static mut (the profile flag is an atomic, no unsafe; the one new global is the
 #               interned-program-name table in sched.rs), ~4300 loc incl. caps.rs.
-UNSAFE_MAX=200
-STATIC_MUT_MAX=53
-KERNEL_LOC_MAX=4400
+#   2026-12-12  polish pass: scalar globals -> atomics, input queues -> safe ByteRing, virtio-blk on the shared PCI table:
+#               53 -> 35 static mut, 197 -> 188 unsafe. Budgets ratcheted down to just above the new baseline.
+#   2026-12-12  feels-real pass: +~110 loc for lifecycle (init supervisor, sync daemon, poweroff/reboot: power.rs), observability
+#               (status.rs, kernel log ring, dmesg/sysinfo syscalls), two more capabilities (log, power) and pid-slot reuse
+#               with zombie semantics. unsafe 187 -> 193 (port I/O for poweroff/reboot, syscall glue); static mut stays 35.
+UNSAFE_MAX=196
+STATIC_MUT_MAX=38
+KERNEL_LOC_MAX=4450

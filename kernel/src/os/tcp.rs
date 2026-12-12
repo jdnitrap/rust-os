@@ -44,7 +44,7 @@ pub struct Tcp {
 }
 
 pub static mut TCPS: Vec<Option<Tcp>> = Vec::new();
-static mut NEXT_PORT: u16 = 40000;
+static NEXT_PORT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(40000);
 
 fn tcps() -> &'static mut Vec<Option<Tcp>> { unsafe { &mut *core::ptr::addr_of_mut!(TCPS) } }
 
@@ -121,7 +121,12 @@ fn send_rst(dst: [u8; 4], sport: u16, dport: u16, seq: u32, ack: u32) {
 
 pub fn tcp_connect(ip: [u8; 4], port: u16) -> Option<usize> {
     if !net().configured { return None; }
-    let lport = unsafe { NEXT_PORT = if NEXT_PORT >= 49000 { 40000 } else { NEXT_PORT + 1 }; NEXT_PORT };
+    let lport = {
+        let n = NEXT_PORT.load(core::sync::atomic::Ordering::Relaxed);
+        let n = if n >= 49000 { 40000 } else { n + 1 };
+        NEXT_PORT.store(n, core::sync::atomic::Ordering::Relaxed);
+        n
+    };
     let id = { let f = irq_save(); let i = new_sock(St::SynSent, lport, ip, port); irq_restore(f); i };
     let seq = { let s = tcps()[id].as_mut().unwrap(); s.snd_nxt = s.snd_una.wrapping_add(1); s.snd_una };
     send_seg(id, SYN, seq, &[], true);

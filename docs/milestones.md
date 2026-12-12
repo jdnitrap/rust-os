@@ -214,7 +214,7 @@ Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (
 
 ## Verification Checklist
 1. **Compilation**: `tools/build.sh` (no warnings in kernel or user programs)
-2. **QEMU**: `tools/test.sh` — 77 checks, `ALL PASS` (audit gate run recorded in VALIDATION.md)
+2. **QEMU**: `tools/test.sh` — 96 checks, `ALL PASS` (audit gate runs recorded in VALIDATION.md)
 3. **Serial output**: logs in `/tmp/rustos-test-*.log`
 4. **Git**: checkpoint commits when John authorizes; Grok pushes when asked (e.g. `8574022` on `origin/main`)
 5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`, `IMPROVEMENTS-OVER-LINUX.md`

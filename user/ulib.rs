@@ -174,10 +174,24 @@ pub fn ping(ip: u32, timeout: u64) -> Option<u64> {
     let r = syscall(54, ip as u64, timeout, 0);
     if r == u64::MAX { None } else { Some(r) }
 }
+pub const CAP_LOG: u64 = 32;
+pub const CAP_POWER: u64 = 64;
 pub const CAP_NET: u64 = 1; pub const CAP_FS: u64 = 2; pub const CAP_SPAWN: u64 = 4; pub const CAP_SIGNAL: u64 = 8; pub const CAP_SYNC: u64 = 16;
 /// Drop capabilities: keeps only those in `mask` (caps can never be added back). Returns the new set.
 pub fn setcaps(mask: u64) -> u64 { syscall(58, mask, 0, 0) }
 pub fn getcaps() -> u64 { syscall(59, 0, 0, 0) }
+/// Read kernel log bytes starting at `skip` (needs the `log` capability); returns the number of bytes copied.
+pub fn klog(buf: &mut [u8], skip: usize) -> Option<usize> {
+    let r = syscall(60, buf.as_mut_ptr() as u64, buf.len() as u64, skip as u64);
+    if r == u64::MAX { None } else { Some(r as usize) }
+}
+pub fn sysinfo(buf: &mut [u8]) -> usize {
+    let r = syscall(61, buf.as_mut_ptr() as u64, buf.len() as u64, 0);
+    if r == u64::MAX { 0 } else { r as usize }
+}
+/// Sync the disk and power the machine off (needs the `power` capability); returns only on failure.
+pub fn poweroff() -> bool { syscall(62, 0, 0, 0); false }
+pub fn reboot() -> bool { syscall(63, 0, 0, 0); false }
 pub fn wait(pid: u64) -> u64 { syscall(11, pid, 0, 0) }
 /// fork(): Some(0) in the child, Some(pid) in the parent.
 pub fn fork() -> Option<u64> {

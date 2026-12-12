@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.."
 [ "${SKIP_BUILD:-0}" = 1 ] || tools/build.sh
 fail=0
+want() { [ -z "$ONLY" ] || [[ "$1" =~ $ONLY ]]; }  # does the ONLY filter select this scenario?
 check() { # name cmds extra gap expected...
   if [ -n "$ONLY" ] && ! [[ "$1" =~ $ONLY ]]; then return; fi
   local name="$1" cmds="$2" extra="$3" gap="$4"; shift 4
@@ -25,10 +26,15 @@ check pipes "fg sh;;seq 5 | wc;;echo hello world | upper;;seq 3 | upper | wc;;cd
 check kill "fg sh;;forever &;;busy &;;ps;;kill 3;;kill 4;;ps;;kill 99;;echo done;;exit" 3 0.9 "3 forever sleep" "4 busy" "3 forever dead" "4 busy dead" "kill: no such process" "done"  # pids: 0 shell, 1 net, 2 sh
 CC="$(printf '\003')"
 check ctrlc2 "fg sh;;busy &;;forever;;$CC;;echo survived;;ps;;exit" 3 1.3 "^C" "survived" "busy dead"
-check ctrlc3 "fg sh;;forever | wc;;$CC;;cat;;$CC;;echo ok;;busy | upper;;$CC;;echo ok2;;exit;;mem;;ps" 2 1.2 "^C" "ok" "ok2" "frames allocated=1" "wc reaped" "cat reaped" "upper reaped"
+check ctrlc3 "mem;;fg sh;;forever | wc;;$CC;;cat;;$CC;;echo ok;;busy | upper;;$CC;;echo ok2;;exit;;mem;;ps" 2 1.2 "^C" "ok" "ok2" "frames left="
+if want ctrlc3; then
+  a=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-ctrlc3.log | sed -n 1p); b=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-ctrlc3.log | sed -n 2p)
+  if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS ctrlc3-frames (killed pipelines released every frame: $a before and after)"; else echo "FAIL ctrlc3-frames ($a vs $b)"; fail=1; fi
+  if grep -qE '^[0-9]+ (forever|busy|wc|cat|upper) (run|sleep)' /tmp/rustos-test-ctrlc3.log; then echo "FAIL ctrlc3-dead (a killed program is still alive)"; fail=1; else echo "PASS ctrlc3-dead (no killed program is still running)"; fi
+fi
 check mm "heaptest;;frametest;;mem" 2 0.8 "integrity=1 free_restored=1" "aligned_and_intact=1 distinct=1 counts_restored=1 reuse=1" "heap used B="
 check kguard "stackov;;ps" 2 1.5 "overflow thread: recursing" "EXCEPTION vec=0x0000000000000008" "thread killed" "overflow reaped"
-check userproofs "fg sh;;cpl;;syserr;;fstest;;stackov;;ps;;exit" 3 1.0 "cpl 3" "syserr: 24/24 ok" "fstest OK" "PAGE FAULT addr=0x000000007fef" "stackov dead"
+check userproofs "fg sh;;cpl;;syserr;;fstest;;stackov;;ps;;exit" 3 1.0 "cpl 3" "syserr: 24/24 ok" "fstest OK" "PAGE FAULT addr=0x000000007fef" "thread killed"
 check ud2 "ud2" 1 0.8 "EXCEPTION vec=0x0000000000000006"
 check panic "panic" 1 0.8 "PANIC: panicked at kernel/src/os/shell.rs" "test panic 42"
 
@@ -71,8 +77,10 @@ check dfframe "doubleframe" 1 0.8 "PANIC: panicked at" "frame: double free of"
 check fork "fg sh;;forktest;;ps;;exit" 4 1.0 "child: x=2" "parent: x=1 (child changed its copy)" "parent: pipe got \"hi from child\"" "parent: child exit status 7" "hello from exec in a forked child" "parent: exec child status 0" "8 children, exit status sum=28"
 check signals "fg sh;;sigtest;;exit" 6 1.5 "PASS self signal" "PASS caught SIGTERM" "PASS default SIGINT kills" "PASS ignored SIGTERM, SIGKILL works" "PASS signal into a spinning process" "PASS sleep interrupted by signal" "PASS kill missing pid fails" "PASS catching SIGKILL refused" "sigtest: done"
 check forkleak "fg sh;;forktest;;exit;;mem;;fg sh;;forktest;;forktest;;forktest;;forktest;;exit;;mem" 5 1.5 "8 children, exit status sum=28" "heap used B="
+if want forkleak; then
 a=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-forkleak.log | sed -n 1p); b=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-forkleak.log | sed -n 2p)
 if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS forkleak-frames ($a before and after 4 more forktest runs)"; else echo "FAIL forkleak-frames ($a vs $b)"; fail=1; fi
+fi
 
 # wall clock vs host clock, and entropy sanity
 H0=$(date -u +%s)
@@ -103,17 +111,20 @@ check net "fg sh;;ifconfig;;ping 10.0.2.2;;udpecho 10.0.2.2 17007 hello from rus
 check tcp "fg sh;;httpget 10.0.2.2 18080 /test.txt;;httpget 10.0.2.2 18080 /nosuch;;httpget 10.0.2.2 1 /x;;httpget 10.0.2.2 18080 /test.txt | wc;;exit" 6 2.5 "HTTP/1.0 200 OK" "hello from the host web server" "line two" "HTTP/1.0 404 File not found" "httpget: connect failed" "[httpget:"
 # DNS beyond localhost: the guest's answer for a real name must be one the host resolver also gives (QEMU forwards 10.0.2.3 to the host)
 check dns "fg sh;;nslookup example.com;;nslookup no-such-host.invalid;;nslookup localhost;;exit" 6 2.5 "nslookup: no A record (rcode 3)" "localhost -> 127.0.0.1"
+if want dns; then
 HOSTIPS=$(getent ahostsv4 example.com 2>/dev/null | awk '{print $1}' | sort -u)
 GUESTIP=$(grep -o '^example.com -> [0-9.]*' /tmp/rustos-test-dns.log | awk '{print $3}')
 if [ -z "$HOSTIPS" ]; then echo "SKIP dns-real (the host cannot resolve example.com; only localhost/NXDOMAIN were checked)";
 elif [ -n "$GUESTIP" ] && echo "$HOSTIPS" | grep -qx "$GUESTIP"; then echo "PASS dns-real (guest: example.com -> $GUESTIP, among host answers: $(echo $HOSTIPS))";
 else echo "FAIL dns-real (guest=$GUESTIP host=$(echo $HOSTIPS))"; fail=1; fi
+fi
 check capfd "fg -c net,fs,spawn sh;;capdrop 10.0.2.2 18080;;exit" 4 1.5 "write after dropping net: denied" "read after dropping net: denied"
 kill $NET_UDP $NET_HTTP 2>/dev/null; wait $NET_UDP $NET_HTTP 2>/dev/null
 RUSTOS_NET_ARGS=" " tools/qemu-run.sh "ifconfig;;ping 10.0.2.2" 1 0.8 > /tmp/rustos-test-nonet2.log 2>&1
 if grep -q "no virtio-net device" /tmp/rustos-test-nonet2.log && grep -q "no network device" /tmp/rustos-test-nonet2.log; then echo "PASS nonet (graceful without a NIC)"; else echo "FAIL nonet"; fail=1; fi
 
 # guest HTTP server reached from the host through QEMU port forwarding
+if want httpd; then
 rm -f /tmp/rustos-httpd-host.log
 ( sleep 9; python3 - <<'P' > /tmp/rustos-httpd-host.log 2>&1
 import urllib.request, urllib.error
@@ -132,6 +143,7 @@ RUSTOS_NET_ARGS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:18081-:8080 -device vi
   check httpd "fg sh;;httpd 8080 3;;exit" 16 0.5 "httpd: listening on port 8080" "GET /etc/motd" "GET /etc/hello.txt" "GET /nosuch"
 wait $HOSTFETCH
 if grep -q "OK /etc/motd 200 b'Welcome to RustOS" /tmp/rustos-httpd-host.log && grep -q "OK /etc/hello.txt 200" /tmp/rustos-httpd-host.log && grep -q "HTTP /nosuch 404" /tmp/rustos-httpd-host.log; then echo "PASS httpd-from-host"; else echo "FAIL httpd-from-host (log: /tmp/rustos-httpd-host.log)"; cat /tmp/rustos-httpd-host.log; fail=1; fi
+fi
 
 # M11: declarative generations (build -> boot -> rollback -> verify)
 if [ -z "$ONLY" ] || [[ "gen" =~ $ONLY ]]; then
@@ -143,6 +155,18 @@ fi
 if [ -z "$ONLY" ] || [[ "sec" =~ $ONLY ]]; then
   tools/sec-test.sh > /tmp/rustos-test-sec.log 2>&1 || fail=1
   grep -E "^(PASS|FAIL)" /tmp/rustos-test-sec.log
+fi
+
+check observe "status;;dmesg;;fg sh;;status;;dmesg;;uptime;;exit" 4 1.0 "[READY] rustos generation dev profile compat" "RustOS v0.1.0  host=rustos generation=dev profile=compat" "memory: " "net: mac=" "disk: " "[SEC] profile compat" "[BLK] no virtio-blk device" "up 0h 0m"
+
+# feels-real: boot into the login shell, work, poweroff, roll back/forward with /home surviving; then a short soak
+if want daily; then
+  tools/daily-test.sh > /tmp/rustos-test-daily.log 2>&1 || fail=1
+  grep -E "^(PASS|FAIL)" /tmp/rustos-test-daily.log
+fi
+if want soak; then
+  tools/soak.sh 2 20 > /tmp/rustos-test-soak.log 2>&1 || fail=1
+  grep -E "^(PASS|FAIL|SOAK)" /tmp/rustos-test-soak.log
 fi
 
 check nomem "mem" 1 0.5 "heap used B="

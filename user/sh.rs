@@ -66,6 +66,11 @@ fn run_pipeline(line: &str, bg: bool) {
 
 fn main() {
     write("RustOS user shell (type help)\n");
+    if let Some(f) = open("etc/motd", O_READ) {
+        let mut m = [0u8; 160];
+        if let Some(n) = read(f, &mut m) { write_bytes(&m[..n]); }
+        close(f);
+    }
     let mut buf = [0u8; 100];
     loop {
         write("$ ");

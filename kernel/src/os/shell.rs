@@ -38,7 +38,7 @@ pub fn run_command(line: &[u8]) {
     let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
     match cmd {
         b"" => {}
-        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest crash nullderef unmap halt"),
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest crash nullderef unmap halt"),
         b"mem" => {
             unsafe {
                 for i in 0..NREGIONS {
@@ -51,7 +51,7 @@ pub fn run_command(line: &[u8]) {
                 com1_write_string("frames allocated=");
                 com1_write_dec(FRAMES_ALLOCATED);
                 com1_write_string(" frames left=");
-                com1_write_dec((FRAME_END - FRAME_NEXT) / 4096);
+                com1_write_dec(frames_free());
                 com1_write_string("\nheap used B=");
                 com1_write_dec(HEAP_USED as u64);
                 com1_write_string(" free B=");
@@ -89,9 +89,9 @@ pub fn run_command(line: &[u8]) {
         }
         b"ticks" | b"uptime" => {
             com1_write_string("ticks=");
-            com1_write_hex(unsafe { TICKS });
+            com1_write_hex(ticks());
             com1_write_string(" (");
-            com1_write_hex(unsafe { TICKS } / 100);
+            com1_write_hex(ticks() / 100);
             com1_write_string(" s)\n");
         }
         b"spawn" => {
@@ -101,6 +101,10 @@ pub fn run_command(line: &[u8]) {
             com1_write_string("spawned A B C\n");
         }
         b"yield" => yield_now(),
+        b"poweroff" | b"shutdown" => poweroff(),
+        b"reboot" => reboot(),
+        b"status" => kprint!("{}", status_string()),
+        b"dmesg" => { let l = KLOG.snapshot(); let g = irq_save(); for &c in &l { com1_write_byte(c); } irq_restore(g); }
         b"caps" => kprintln!("profile: {}  default caps: {}", if is_strict() { "strict" } else { "compat" }, caps_string(default_caps())),
         b"ifconfig" => kprintln!("{}", netinfo_string()),
         b"ping" => {

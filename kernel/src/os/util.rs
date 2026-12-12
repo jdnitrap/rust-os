@@ -38,3 +38,59 @@ pub unsafe fn inl(port: u16) -> u32 {
     core::arch::asm!("in eax, dx", in("dx") port, out("eax") val, options(nomem, nostack, preserves_flags));
     val
 }
+
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+
+/// Lock-free single-producer/single-consumer byte queue (IRQ handler pushes, a thread pops). No unsafe, no static mut.
+pub struct ByteRing<const N: usize> {
+    buf: [AtomicU8; N],
+    head: AtomicUsize,
+    tail: AtomicUsize,
+}
+
+impl<const N: usize> ByteRing<N> {
+    pub const fn new() -> Self {
+        ByteRing { buf: [const { AtomicU8::new(0) }; N], head: AtomicUsize::new(0), tail: AtomicUsize::new(0) }
+    }
+    /// Returns false (dropping the byte) if the queue is full.
+    pub fn push(&self, b: u8) -> bool {
+        let h = self.head.load(Ordering::Relaxed);
+        let next = (h + 1) % N;
+        if next == self.tail.load(Ordering::Acquire) { return false; }
+        self.buf[h].store(b, Ordering::Relaxed);
+        self.head.store(next, Ordering::Release);
+        true
+    }
+    pub fn pop(&self) -> Option<u8> {
+        let t = self.tail.load(Ordering::Relaxed);
+        if t == self.head.load(Ordering::Acquire) { return None; }
+        let b = self.buf[t].load(Ordering::Relaxed);
+        self.tail.store((t + 1) % N, Ordering::Release);
+        Some(b)
+    }
+}
+
+pub static SERIAL_IN: ByteRing<256> = ByteRing::new();
+pub static KBD_IN: ByteRing<64> = ByteRing::new();
+
+/// Circular kernel log (everything printed to the console is mirrored here). Safe: atomics only.
+pub struct LogBuf<const N: usize> {
+    buf: [AtomicU8; N],
+    pos: AtomicUsize, // total bytes ever written
+}
+
+impl<const N: usize> LogBuf<N> {
+    pub const fn new() -> Self { LogBuf { buf: [const { AtomicU8::new(0) }; N], pos: AtomicUsize::new(0) } }
+    pub fn push(&self, b: u8) {
+        let p = self.pos.fetch_add(1, Ordering::Relaxed);
+        self.buf[p % N].store(b, Ordering::Relaxed);
+    }
+    /// The retained log, oldest byte first (at most N bytes).
+    pub fn snapshot(&self) -> alloc::vec::Vec<u8> {
+        let p = self.pos.load(Ordering::Relaxed);
+        let (start, len) = if p > N { (p - N, N) } else { (0, p) };
+        (start..start + len).map(|i| self.buf[i % N].load(Ordering::Relaxed)).collect()
+    }
+}
+
+pub static KLOG: LogBuf<16384> = LogBuf::new();

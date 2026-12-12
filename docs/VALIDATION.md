@@ -1,6 +1,6 @@
 # RustOS validation matrix (M0–M7) — evidence vs. claims
 
-Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 77 checks in `tools/test.sh`, all passing — see the gate result below) plus
+Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 96 checks in `tools/test.sh`, all passing — see gate result #2 below) plus
 manual QEMU-monitor checks. "Proof" names the test scenario in `tools/test.sh`; logs are `/tmp/rustos-test-<name>.log`.
 Legend: ✅ validated by a test · 🟡 works but weaker than the original wording · ❌ not implemented / claim was wrong.
 
@@ -139,7 +139,19 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | compat profile | ✅ | `sec`: generation 2 (compat) pings by default |
 | Not yet | ❌ | per-path caps, device caps, per-program syscall allow-lists, users/auth, binary-compat shim |
 
-## Audit gate result (full `tools/test.sh`, fresh build, unfiltered log)
+## Audit gate result #2 — after the polish + feels-real pass (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate2-full.log` (audit table: `docs/obsidian/audit-gate2-audit.log`).
+
+**Summary: 96 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.**
+
+Scenarios: boot; kernel; fs; sched; isolation; multi; usersh; redirect; pipes; kill; ctrlc2; ctrlc3; ctrlc3-frames; ctrlc3-dead; mm; kguard; userproofs; ud2; panic; timer; keyboard; vga; blk; persist1; persist2; corrupt; nodisk; dirs; dirpersist1; dirpersist2; dfheap; dfframe; fork; signals; forkleak; forkleak-frames; time+entropy; nx_stack; nx_heap; nx_data; nx_ok; audit; net; tcp; dns; dns-real; capfd; nonet; httpd; httpd-from-host; gen:two generations listed; gen:boot menu lists both generations; gen:default boots generation 2; gen:generation 2 has its package set; gen:motd comes from the config; gen:rollback boots generation 1; gen:generation 1 lacks packages it never declared; gen:list marks the current generation; gen:verify: hashes match manifests; gen:generation files are read-only; gen:generation directories are read-only; gen:verify detects a tampered generation; gen:unknown package is rejected, no partial generation; gen:failed build left no generation behind; sec:compat profile selected from /etc/security; sec:compat: network available to programs by default; sec:caps cannot grow; sec:strict profile: default caps are fs,spawn,signal; sec:strict: network denied and audited; sec:denied syscall surfaces as an error to the program; sec:strict: ordinary file writes still work; sec:strict: persisting to disk needs the sync capability; sec:explicit grant; sec:capsh none: child lost the fs capability; sec:capsh none: touch failed; sec:captest: strict set is 14; sec:caps are enforced on already-open fds; sec:strict: the kernel log needs the log capability; sec:status works without extra rights and shows generation + profile; sec:explicit grant; sec:no signal capability: cannot kill another process; observe; daily:boots straight into the login shell; daily:generation 2 is the default; daily:motd from the configuration is shown at login; daily:init.caps granted net: ping works in strict; daily:status shows generation + strict profile; daily:strict: direct disk sync is not granted; daily:poweroff flushes /home to disk and exits; daily:rollback boots generation 1; daily:/home survived the generation switch and a cold boot; daily:roll forward: generation 2 sees data written under generation 1; daily:init respawns the shell when it exits; soak boot 1/2; soak boot 2/2; nomem.
+
+- `audit`: TOTAL            4348      193          35        39 / AUDIT OK (budgets: unsafe<=196 static_mut<=38 loc<=4450)
+- soak: PASS soak boot 2/2 (32 s): stress: 20 iterations ok; frames free first=63990 last=63990; heap used first=113456 last=113456 (growth/iter 0 B)
+- Test-quality fixes made while getting here (the suite was weaker than it looked): (1) `ctrlc3` asserted `"frames allocated=1"` by *substring*, which also matched `frames allocated=17`, so it proved nothing — replaced by an exact before/after comparison plus a "no killed program still alive" check; (2) the `mem` "frames left" figure ignored recycled frames on the free list and under-reported — fixed (`frames_free()`), so before/after leak comparisons are now meaningful; (3) `ps`-based checks that assumed dead slots stay listed were replaced, because process slots are now reused; (4) the `ONLY=` filter no longer runs host-side checks for scenarios it skipped.
+- Caveats: QEMU only; network checks depend on host loopback servers and (for `dns-real`) host DNS; the soak is short (2 cold boots × 20 iterations inside the suite; run `tools/soak.sh 6 40` for a longer one).
+
+## Audit gate result #1 (before the polish pass; kept for history)
 Run 2026-12-12 on QEMU 9.1.3 (host: user-mode net, virtio-blk disk images created per test). Full unfiltered log: `docs/obsidian/audit-gate-full.log` (audit table: `docs/obsidian/audit-gate-audit.log`).
 
 **Summary: 77 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.**
@@ -151,6 +163,18 @@ Scenarios: boot; kernel; fs; sched; isolation; multi; usersh; redirect; pipes; k
 - real DNS: PASS dns-real (guest: example.com -> 104.20.23.154, among host answers: 104.20.23.154 172.66.147.243)
 - Caveats on this evidence: QEMU only (no real hardware); network tests depend on the host's loopback servers and (for `dns-real`) host DNS; timing-based checks (`timer`, sleeps) tolerate ±10%.
 - Tests the gate surfaced and fixed: `kill` (pids shifted by the new `net` thread), `forkleak` (absolute frame count → relative), capability enforcement on open fds, `audit` budgets (re-baselined with written reasons in `docs/UNSAFE-BUDGET.txt`).
+
+## Polish + feels-real pass (QEMU only) — see docs/FEELS-REAL.md
+| claim | status | proof |
+|---|---|---|
+| virtio-blk probes through the shared PCI table (dual scan ended) | ✅ | `blk`, `persist*`; `virtio.rs` no longer scans the bus (still bus 0 only, no MSI/hot-plug) |
+| static-mut headroom | ✅ | 53 → 35 `static mut` (scalars → atomics, input queues → safe `ByteRing`); budget ratcheted in `docs/UNSAFE-BUDGET.txt` |
+| boot into the login shell (`init`), respawn on exit | ✅ | `daily`: `[INIT] starting /bin/sh`, `exit` → `... again` |
+| background sync + flushing `poweroff`/`reboot` | ✅ | `daily`, `soak` (`[POWER] synced`), `persist*` |
+| generation switch keeps `/home` (separate disk image) | ✅ | `daily` (gen2 → gen1 → gen2) |
+| `status`, `dmesg` (capability-gated), `[READY]` banner | ✅ | `observe`, `sec` (strict denies `dmesg`, `-c log` grants it) |
+| process-slot reuse (heap growth 3.1 KB/iter → 0) | ✅ | `soak` (`stress`: frames and heap flat over 80 iterations) |
+| Not claimed | ❌ | on-disk boot, journaling, multi-user, lines of crash-safety beyond the 5 s sync window |
 
 ## Open items inside M0–M7 (not claimed done)
 1. Double-free of a *re-allocated* block is undetected (M3).

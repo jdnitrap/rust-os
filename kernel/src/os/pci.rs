@@ -2,8 +2,18 @@
 use super::*;
 use alloc::vec::Vec;
 
-// Tiny device model, part 1: PCI bus 0 enumeration into a table that drivers query (`pci_find`).
-// Drivers: virtio-blk (virtio.rs), virtio-net (netdev.rs). `lspci` in the kernel shell lists everything found.
+// Tiny device model, part 1: PCI bus 0 enumeration into a table that drivers query (`pci_find`); config-space access lives here.
+// Drivers: virtio-blk (virtio.rs), virtio-net (netdev.rs) — both probe via `pci_find`; no driver scans the bus itself any more. `lspci` in the kernel shell lists everything found.
+
+fn pci_addr(bus: u32, dev: u32, func: u32, off: u32) -> u32 {
+    0x8000_0000 | (bus << 16) | (dev << 11) | (func << 8) | (off & 0xfc)
+}
+pub fn pci_read32(bus: u32, dev: u32, func: u32, off: u32) -> u32 {
+    unsafe { outl(0xCF8, pci_addr(bus, dev, func, off)); inl(0xCFC) }
+}
+pub fn pci_write32(bus: u32, dev: u32, func: u32, off: u32, v: u32) {
+    unsafe { outl(0xCF8, pci_addr(bus, dev, func, off)); outl(0xCFC, v) }
+}
 
 #[derive(Clone, Copy)]
 pub struct PciDev {

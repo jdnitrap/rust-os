@@ -99,6 +99,16 @@ pub fn alloc_frame() -> Option<u64> {
     }
 }
 
+/// Frames still available: untouched bump region + recycled frames on the free list.
+pub fn frames_free() -> u64 {
+    unsafe {
+        let mut n = (FRAME_END - FRAME_NEXT) / 4096;
+        let mut c = FREE_FRAMES;
+        while c != 0 { n += 1; c = *(c as *const u64); }
+        n
+    }
+}
+
 pub fn free_frame(f: u64) {
     unsafe {
         if f % 4096 != 0 || f >= FRAME_NEXT {

@@ -65,6 +65,8 @@ pub struct Task {
     pub brk: u64,
     pub caps: u32,
     pub denied_logged: u32,
+    pub death_tick: u64,
+    pub collected: bool, // a parent has wait()ed for the exit status
     pub cwd: alloc::string::String,
     pub guard: u64,
     pub in_kernel: bool,
@@ -81,7 +83,6 @@ pub struct Task {
 
 pub static mut TASKS: alloc::vec::Vec<Task> = alloc::vec::Vec::new();
 pub static mut CURRENT: usize = 0;
-pub static mut PREEMPT: bool = false;
 pub const SIGINT: u32 = 2;
 pub const SIGKILL: u32 = 9;
 pub const SIGUSR1: u32 = 10;
@@ -92,9 +93,9 @@ const GUARD: usize = 4096;
 
 pub fn sched_init() {
     unsafe {
-        KERNEL_CR3 = current_root();
+        KERNEL_CR3.store(current_root(), core::sync::atomic::Ordering::Relaxed);
         let f = irq_save();
-        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp: 0, state: T_READY, name: "shell", stack: alloc::vec::Vec::new(), wake: 0, ktop: 0, arg: 0, cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, cwd: alloc::string::String::new(), guard: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: 0, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() });
+        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp: 0, state: T_READY, name: "shell", stack: alloc::vec::Vec::new(), wake: 0, ktop: 0, arg: 0, cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, death_tick: 0, collected: false, cwd: alloc::string::String::new(), guard: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: 0, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() });
         irq_restore(f);
     }
 }
@@ -115,8 +116,25 @@ pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize 
         for i in 0..6 { *w.add(i) = 0; }
         *w.add(3) = entry as u64;                         // r12 (pop order: r15 r14 r13 r12 rbp rbx)
         *w.add(6) = task_trampoline as u64;               // return address
-        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: CURRENT, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() });
-        let pid = (&*core::ptr::addr_of!(TASKS)).len() - 1;
+        let new_task = Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, death_tick: 0, collected: false, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: CURRENT, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() };
+        let pid = {
+            // Reuse a fully reaped slot once nobody can still be waiting for it (zombie semantics):
+            // its status was collected by wait(), its parent is gone, or it died more than 30 s ago.
+            let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+            let now = ticks();
+            let mut slot = None;
+            for i in 1..tasks.len() {
+                let t = &tasks[i];
+                if t.state != T_REAPED { continue; }
+                let p = t.parent;
+                let parent_gone = p >= tasks.len() || p == i || matches!(tasks[p].state, T_DEAD | T_REAPED);
+                if t.collected || parent_gone || now.wrapping_sub(t.death_tick) > 3000 { slot = Some(i); break; }
+            }
+            match slot {
+                Some(i) => { tasks[i] = new_task; i }
+                None => { tasks.push(new_task); tasks.len() - 1 }
+            }
+        };
         irq_restore(f);
         pid
     }
@@ -152,7 +170,7 @@ pub fn schedule() {
         let old = &mut tasks[cur].rsp as *mut u64;
         let new = tasks[next].rsp;
         if tasks[next].ktop != 0 { TSS.rsp[0] = tasks[next].ktop; }
-        let target = if tasks[next].cr3 != 0 { tasks[next].cr3 } else { KERNEL_CR3 };
+        let target = if tasks[next].cr3 != 0 { tasks[next].cr3 } else { KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed) };
         if target != current_root() { write_cr3(target); }
         switch_to(old, new);
     }
@@ -198,7 +216,6 @@ pub fn sleep_ticks(n: u64) {
     }
 }
 
-pub fn ticks() -> u64 { unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TICKS)) } }
 
 pub fn worker(tag: &str, n: u64) {
     for i in 0..n {
@@ -221,20 +238,25 @@ pub extern "C" fn crash_thread() {
 }
 
 /// Block until thread `pid` has exited. Returns false for an invalid pid.
-pub fn wait_pid(pid: usize) -> bool {
+pub fn wait_pid(pid: usize) -> bool { wait_code(pid).is_some() }
+
+/// Block until `pid` has exited; returns its exit status and marks it collected (its slot becomes reusable).
+pub fn wait_code(pid: usize) -> Option<u64> {
     loop {
-        let st = unsafe {
+        let r = {
             let f = irq_save();
-            let t = &*core::ptr::addr_of!(TASKS);
-            let r = if pid < t.len() { Some(t[pid].state) } else { None };
+            let t = unsafe { &mut *core::ptr::addr_of_mut!(TASKS) };
+            let r = match t.get_mut(pid) {
+                None => Some(None),
+                Some(x) if x.state == T_DEAD || x.state == T_REAPED => { x.collected = true; Some(Some(x.exit_code)) }
+                Some(_) => None,
+            };
             irq_restore(f);
             r
         };
-        match st {
-            None => return false,
-            Some(T_DEAD) | Some(T_REAPED) => return true,
-            _ => { if cur_interrupted() { return false; } sleep_ticks(1) }
-        }
+        if let Some(x) = r { return x; }
+        if cur_interrupted() { return None; }
+        sleep_ticks(1);
     }
 }
 
@@ -253,7 +275,7 @@ pub fn kill_task(i: usize) -> bool {
             if t.state == T_SLEEP { t.state = T_READY; }
         } else {
             mark_dead(i, Some(128 + 9));
-            if i == CURRENT { RESCHED = true; }
+            if i == CURRENT { RESCHED.store(true, core::sync::atomic::Ordering::Relaxed); }
         }
         true
     }
@@ -268,7 +290,7 @@ pub fn ctrl_c() {
             let skip = (&*core::ptr::addr_of!(TASKS))[i].name == "sh";
             if !skip { send_signal(i, SIGINT); }
         }
-        RESCHED = true;
+        RESCHED.store(true, core::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -283,6 +305,7 @@ pub fn mark_dead(i: usize, code: Option<u64>) {
         let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
         if tasks[i].state == T_DEAD || tasks[i].state == T_REAPED { return; }
         tasks[i].state = T_DEAD;
+        tasks[i].death_tick = ticks();
         if let Some(c) = code { tasks[i].exit_code = c; }
         let parent = tasks[i].parent;
         if parent != i && parent < tasks.len() && tasks[parent].state != T_DEAD && tasks[parent].state != T_REAPED {

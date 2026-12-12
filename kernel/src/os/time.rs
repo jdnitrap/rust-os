@@ -1,9 +1,11 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 // Wall-clock time (CMOS RTC at boot + PIT ticks) and a small entropy pool.
 
-pub static mut BOOT_UNIX: u64 = 0;
+static BOOT_UNIX: AtomicU64 = AtomicU64::new(0);
+pub static RDRAND_OK: AtomicBool = AtomicBool::new(false);
 
 fn cmos(reg: u8) -> u8 {
     unsafe { outb(0x70, reg); inb(0x71) }
@@ -63,11 +65,11 @@ pub fn civil_from_unix(t: u64) -> (u64, u64, u64, u64, u64, u64) {
 }
 
 pub fn time_init() {
-    unsafe { BOOT_UNIX = rtc_unix() - ticks() / 100; }
+    BOOT_UNIX.store(rtc_unix() - ticks() / 100, Ordering::Relaxed);
 }
 
 /// Current Unix time in seconds (RTC at boot + ticks since).
-pub fn unix_time() -> u64 { unsafe { BOOT_UNIX + ticks() / 100 } }
+pub fn unix_time() -> u64 { BOOT_UNIX.load(Ordering::Relaxed) + ticks() / 100 }
 
 // ---------------- entropy ----------------
 
@@ -96,7 +98,6 @@ fn rdrand() -> Option<u64> {
 }
 
 static mut POOL: [u64; 4] = [0x9E3779B97F4A7C15, 0xBF58476D1CE4E5B9, 0x94D049BB133111EB, 0x2545F4914F6CDD1D];
-pub static mut RDRAND_OK: bool = false;
 
 fn splitmix(x: &mut u64) -> u64 {
     *x = x.wrapping_add(0x9E3779B97F4A7C15);
@@ -115,21 +116,19 @@ pub fn entropy_mix(v: u64) {
 }
 
 pub fn entropy_init() {
-    unsafe {
-        RDRAND_OK = has_rdrand();
-        entropy_mix(rdtsc());
-        entropy_mix(rtc_unix());
-        entropy_mix(&raw const POOL as u64);
-        if RDRAND_OK { for _ in 0..4 { if let Some(v) = rdrand() { entropy_mix(v); } } }
-        for _ in 0..16 { entropy_mix(rdtsc()); }
-    }
+    RDRAND_OK.store(has_rdrand(), Ordering::Relaxed);
+    entropy_mix(rdtsc());
+    entropy_mix(rtc_unix());
+    entropy_mix(&raw const POOL as u64);
+    if RDRAND_OK.load(Ordering::Relaxed) { for _ in 0..4 { if let Some(v) = rdrand() { entropy_mix(v); } } }
+    for _ in 0..16 { entropy_mix(rdtsc()); }
 }
 
 /// xoshiro256** output, re-keyed with fresh timing/hardware bits on each call.
 pub fn random_u64() -> u64 {
     let f = irq_save();
     let r = unsafe {
-        let extra = if RDRAND_OK { rdrand().unwrap_or(0) } else { 0 };
+        let extra = if RDRAND_OK.load(Ordering::Relaxed) { rdrand().unwrap_or(0) } else { 0 };
         entropy_mix(rdtsc() ^ extra ^ ticks());
         let s = &mut *core::ptr::addr_of_mut!(POOL);
         let result = s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);

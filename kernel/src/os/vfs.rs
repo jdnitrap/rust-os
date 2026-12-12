@@ -9,6 +9,9 @@ use alloc::vec::Vec;
 pub static mut TMPFS: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 /// Explicit (tmpfs) directories; initrd directories are implied by the tar paths.
 pub static mut DIRS: BTreeSet<String> = BTreeSet::new();
+/// Set whenever persisted data may have changed; the sync daemon clears it after writing the disk.
+pub static FS_DIRTY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+pub fn mark_dirty() { FS_DIRTY.store(true, core::sync::atomic::Ordering::Relaxed); }
 
 pub struct Pipe {
     pub buf: VecDeque<u8>,
@@ -104,6 +107,7 @@ pub fn vfs_list() -> Vec<(String, usize)> {
 }
 
 pub fn vfs_unlink(name: &str) -> bool {
+    mark_dirty();
     let f = irq_save();
     let r = unsafe { (&mut *core::ptr::addr_of_mut!(TMPFS)).remove(name).is_some() };
     irq_restore(f);
@@ -114,6 +118,7 @@ pub fn vfs_unlink(name: &str) -> bool {
 pub fn vfs_open(name: &str, flags: u64) -> Option<Fd> {
     if name.is_empty() || name.len() > 64 || is_dir(name) { return None; }
     if flags != 0 && (!writable_path(name) || !is_dir(parent_of(name))) { return None; } // RO system, writable /home /state /tmp
+    if flags != 0 { mark_dirty(); }
     let f = irq_save();
     let r = unsafe {
         let fs = &mut *core::ptr::addr_of_mut!(TMPFS);
@@ -204,6 +209,7 @@ pub fn fd_write(fd: &mut Fd, data: &[u8]) -> Option<usize> {
         }
         Fd::File { name, off, write, append, data: d } => {
             if !*write || d.is_some() { return None; }
+            mark_dirty();
             let f = irq_save();
             let r = unsafe {
                 match (&mut *core::ptr::addr_of_mut!(TMPFS)).get_mut(name.as_str()) {
@@ -418,6 +424,7 @@ pub fn list_dir(p: &str) -> Vec<(String, bool, usize)> {
 }
 
 pub fn vfs_mkdir(p: &str) -> bool {
+    mark_dirty();
     if p.is_empty() || !writable_path(p) || is_file(p) || is_dir(p) || !is_dir(parent_of(p)) { return false; }
     let f = irq_save();
     unsafe { (&mut *core::ptr::addr_of_mut!(DIRS)).insert(String::from(p)); }
@@ -426,6 +433,7 @@ pub fn vfs_mkdir(p: &str) -> bool {
 }
 
 pub fn vfs_rmdir(p: &str) -> bool {
+    mark_dirty();
     if !unsafe { (&*core::ptr::addr_of!(DIRS)).contains(p) } || !list_dir(p).is_empty() { return false; }
     let f = irq_save();
     unsafe { (&mut *core::ptr::addr_of_mut!(DIRS)).remove(p); }

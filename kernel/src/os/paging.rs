@@ -146,7 +146,7 @@ pub fn is_user(vaddr: u64) -> bool {
     }
 }
 
-pub static mut KERNEL_CR3: u64 = 0;
+pub static KERNEL_CR3: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 pub fn current_root() -> u64 { read_cr3() }
 pub fn write_cr3(v: u64) { unsafe { core::arch::asm!("mov cr3, {}", in(reg) v, options(nostack)) }; }
@@ -155,7 +155,7 @@ pub fn write_cr3(v: u64) { unsafe { core::arch::asm!("mov cr3, {}", in(reg) v, o
 /// whose slots 1..511 (virtual 0x4000_0000 and up) are empty and belong to the process.
 pub fn new_address_space() -> Option<u64> {
     unsafe {
-        let kpml4 = KERNEL_CR3 as *mut u64;
+        let kpml4 = KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed) as *mut u64;
         let kpdpt = (*kpml4 & ADDR_MASK) as *mut u64;
         let root = alloc_frame()?;
         let pdpt = match alloc_frame() { Some(f) => f, None => { free_frame(root); return None; } };

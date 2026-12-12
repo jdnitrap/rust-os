@@ -89,13 +89,17 @@ def build(cfgpath):
         etc["hostname"] = (cfg["hostname"] + "\n").encode()
         etc["generation"] = ("%d\n" % n).encode()
         etc["security"] = (cfg.get("security.default", "strict") + "\n").encode()
+        if cfg.get("init"):
+            if cfg["init"] not in cfg["packages"]: shutil.rmtree(gdir); die("init program '%s' is not in packages" % cfg["init"])
+            etc["init"] = (cfg["init"] + "\n").encode()
+            if "init.caps" in cfg: etc["init.caps"] = (cfg["init.caps"] + "\n").encode()
         for k, v in cfg["etc"].items(): etc[k] = v.encode()
         for name in sorted(etc): add_file(tar, "etc/" + name, etc[name])
     open(os.path.join(gdir, "initrd.tar"), "wb").write(buf.getvalue())
     shutil.copy(KERNEL, os.path.join(gdir, "kernel"))
     manifest = {
         "generation": n, "built": int(time.time()), "config": open(cfgpath).read(),
-        "hostname": cfg["hostname"], "security": cfg.get("security.default", "strict"),
+        "hostname": cfg["hostname"], "security": cfg.get("security.default", "strict"), "init": cfg.get("init", ""), "init_caps": cfg.get("init.caps", ""),
         "packages": cfg["packages"], "menu_timeout": cfg.get("boot.menu_timeout", 2),
         "sha256": {"kernel": sha(os.path.join(gdir, "kernel")), "initrd.tar": sha(os.path.join(gdir, "initrd.tar"))},
     }

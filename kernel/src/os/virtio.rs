@@ -1,17 +1,7 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
 
-// PCI config scan + legacy (transitional) virtio-blk driver, polled, one request at a time.
-
-fn pci_addr(bus: u32, dev: u32, func: u32, off: u32) -> u32 {
-    0x8000_0000 | (bus << 16) | (dev << 11) | (func << 8) | (off & 0xfc)
-}
-pub fn pci_read32(bus: u32, dev: u32, func: u32, off: u32) -> u32 {
-    unsafe { outl(0xCF8, pci_addr(bus, dev, func, off)); inl(0xCFC) }
-}
-pub fn pci_write32(bus: u32, dev: u32, func: u32, off: u32, v: u32) {
-    unsafe { outl(0xCF8, pci_addr(bus, dev, func, off)); outl(0xCFC, v) }
-}
+// Legacy (transitional) virtio-blk driver, polled, one request at a time. Devices come from the shared table in pci.rs.
 
 pub struct Blk {
     io: u16,
@@ -25,7 +15,7 @@ pub struct Blk {
 }
 
 pub static mut BLK: Option<Blk> = None;
-static mut BLK_BUSY: bool = false;
+static BLK_BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 const ST_ACK: u8 = 1;
 const ST_DRIVER: u8 = 2;
@@ -35,44 +25,40 @@ const ST_FAILED: u8 = 0x80;
 pub fn blk_present() -> bool { unsafe { BLK.is_some() } }
 pub fn blk_sectors() -> u64 { unsafe { BLK.as_ref().map_or(0, |b| b.sectors) } }
 
-/// Find and initialise the first virtio-blk PCI device. Returns false if none.
+/// Initialise the first virtio-blk PCI device found by the shared PCI scan (`pci_find`). Returns false if none.
 pub fn virtio_blk_init() -> bool {
+    let d = match pci_find(0x1af4, 0x1001) { Some(d) => d, None => return false };
     unsafe {
-        for dev in 0..32u32 {
-            let id = pci_read32(0, dev, 0, 0);
-            if id & 0xffff != 0x1af4 || (id >> 16) != 0x1001 { continue; }
-            // enable I/O space + bus mastering
-            let cmd = pci_read32(0, dev, 0, 4);
-            pci_write32(0, dev, 0, 4, cmd | 0x5);
-            let bar0 = pci_read32(0, dev, 0, 0x10);
-            if bar0 & 1 == 0 { return false; } // need an I/O BAR (legacy interface)
-            let io = (bar0 & !3) as u16;
-            outb(io + 18, 0);                  // reset
-            outb(io + 18, ST_ACK);
-            outb(io + 18, ST_ACK | ST_DRIVER);
-            let _features = inl(io);
-            outl(io + 4, 0);                   // accept no optional features
-            outw(io + 14, 0);                  // select queue 0
-            let q = inw(io + 12);
-            if q == 0 || q > 1024 { outb(io + 18, ST_FAILED); return false; }
-            let qs = q as u64;
-            let avail_off = 16 * qs;
-            let used_off = (avail_off + 4 + 2 * qs + 4095) & !4095;
-            let total = used_off + 4 + 8 * qs + 2;
-            let pages = (total + 4095) / 4096;
-            let ring = match alloc_frames_contig(pages) { Some(r) => r, None => return false };
-            let dma = match alloc_frames_contig(1) { Some(r) => r, None => return false };
-            outl(io + 8, (ring >> 12) as u32); // queue PFN
-            outb(io + 18, ST_ACK | ST_DRIVER | ST_DRIVER_OK);
-            let cap_lo = inl(io + 20) as u64;
-            let cap_hi = inl(io + 24) as u64;
-            BLK = Some(Blk {
-                io, qsize: q, desc: ring, avail: ring + avail_off, used: ring + used_off, dma,
-                last_used: 0, sectors: cap_lo | (cap_hi << 32),
-            });
-            return true;
-        }
-        false
+        let dev = d.dev as u32;
+        // enable I/O space + bus mastering
+        let cmd = pci_read32(0, dev, 0, 4);
+        pci_write32(0, dev, 0, 4, cmd | 0x5);
+        if d.bar0 & 1 == 0 { return false; } // need an I/O BAR (legacy interface)
+        let io = (d.bar0 & !3) as u16;
+        outb(io + 18, 0);                  // reset
+        outb(io + 18, ST_ACK);
+        outb(io + 18, ST_ACK | ST_DRIVER);
+        let _features = inl(io);
+        outl(io + 4, 0);                   // accept no optional features
+        outw(io + 14, 0);                  // select queue 0
+        let q = inw(io + 12);
+        if q == 0 || q > 1024 { outb(io + 18, ST_FAILED); return false; }
+        let qs = q as u64;
+        let avail_off = 16 * qs;
+        let used_off = (avail_off + 4 + 2 * qs + 4095) & !4095;
+        let total = used_off + 4 + 8 * qs + 2;
+        let pages = (total + 4095) / 4096;
+        let ring = match alloc_frames_contig(pages) { Some(r) => r, None => return false };
+        let dma = match alloc_frames_contig(1) { Some(r) => r, None => return false };
+        outl(io + 8, (ring >> 12) as u32); // queue PFN
+        outb(io + 18, ST_ACK | ST_DRIVER | ST_DRIVER_OK);
+        let cap_lo = inl(io + 20) as u64;
+        let cap_hi = inl(io + 24) as u64;
+        BLK = Some(Blk {
+            io, qsize: q, desc: ring, avail: ring + avail_off, used: ring + used_off, dma,
+            last_used: 0, sectors: cap_lo | (cap_hi << 32),
+        });
+        true
     }
 }
 
@@ -81,14 +67,14 @@ fn blk_xfer(sector: u64, write: bool, buf: &mut [u8; 512]) -> bool {
         // single in-flight request
         loop {
             let f = irq_save();
-            let free = !BLK_BUSY;
-            if free { BLK_BUSY = true; }
+            let free = !BLK_BUSY.load(core::sync::atomic::Ordering::Relaxed);
+            if free { BLK_BUSY.store(true, core::sync::atomic::Ordering::Relaxed); }
             irq_restore(f);
             if free { break; }
             sleep_ticks(1);
         }
         let ok = blk_xfer_locked(sector, write, buf);
-        BLK_BUSY = false;
+        BLK_BUSY.store(false, core::sync::atomic::Ordering::Relaxed);
         ok
     }
 }

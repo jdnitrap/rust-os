@@ -8,7 +8,7 @@ use ulib::*;
 fn main() {
     let before = getcaps();
     write("caps="); write_dec(before); write("\n");
-    let after = setcaps(31); // try to grow: must be a no-op
+    let after = setcaps(127); // try to grow: must be a no-op
     write("after setcaps(all)="); write_dec(after); write(if after == before { " (caps cannot grow)\n" } else { " (BUG: caps grew)\n" });
     let r = setcaps(CAP_FS);
     write("dropped to fs only: "); write_dec(r); write("\n");
