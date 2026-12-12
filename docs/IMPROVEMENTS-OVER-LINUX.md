@@ -12,6 +12,8 @@ Primary thesis (draft):
 
 ---
 
+Also see [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md) for under-planned ops/product questions (commit cadence, spare PC, license, daily-driver MVP bar, etc.).
+
 ## How this relates to milestones
 
 **Milestones** ([`milestones.md`](milestones.md)) = **what / when** — ordered delivery (M0–M19), evidence, open/closed.  

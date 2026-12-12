@@ -4,6 +4,7 @@
 > Status below reflects what is actually booted and tested in QEMU. Full evidence: [`VALIDATION.md`](VALIDATION.md).
 > Current architecture: [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Run everything: `tools/test.sh` (26 scenarios).
 > Product philosophy (not a schedule): [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) — milestones = what/when; improvements = why/how.
+> Open gaps / under-planned questions: [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md).
 > Original text is preserved in git history (`git show 04e25c1:docs/milestones.md`).
 
 ## Status Summary
