@@ -47,6 +47,8 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     parse_memory_map(mbi);
     fs_init(mbi);
     mm_init();
+    fs_attach();
+    remove_identity_map(); // from here on the kernel runs purely in the higher half + direct map
     vfs_init(); // default dirs (needs the heap)
     com1_write_string("[MM] usable KiB=");
     com1_write_dec(unsafe { TOTAL_RAM } / 1024);
@@ -60,8 +62,8 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     load_gdt();
     com1_write_string("[GDT2+TSS]\n");
     load_idt();
-    set_present(0, false); // null page unmapped: null derefs fault
-    com1_write_string("[PAGING] null page unmapped\n");
+    syscall_init();
+    com1_write_string("[PAGING] identity map removed; kernel at 0xffffffff80000000+, RAM at 0xffff800000000000+\n");
     sched_init();
     com1_write_string("[IDT]\n");
     unsafe { core::arch::asm!("int3") };
@@ -84,11 +86,19 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     if nic_present() { spawn("net", net_thread); }
     if virtio_blk_init() {
         kprintln!("[BLK] virtio-blk: {} sectors ({} KiB)", blk_sectors(), blk_sectors() / 2);
+        for d in 1..MAX_BLK { if blk_present_dev(d) { kprintln!("[BLK] virtio-blk {} (data disk): {} sectors ({} KiB)", d, blk_sectors_dev(d), blk_sectors_dev(d) / 2); } }
         match disk_load() {
             Ok(n) => kprintln!("[FS] loaded {} file(s) from disk", n),
             Err(e) => kprintln!("[FS] disk load failed: {}", e),
         }
+        klog_boot_marker();
         spawn("syncd", syncd_thread);
+        if blk_present_dev(1) {
+            match fat_mount(1) {
+                Ok(k) => kprintln!("[FS] mounted a {} volume (disk 1) at /{} (read-only)", k, MOUNT_POINT),
+                Err(e) => kprintln!("[FS] disk 1 is not a mountable FAT volume: {}", e),
+            }
+        }
     } else {
         kprintln!("[BLK] no virtio-blk device");
     }
@@ -106,6 +116,9 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
 fn panic(info: &core::panic::PanicInfo) -> ! {
     unsafe { core::arch::asm!("cli", options(nomem, nostack)) };
     kprintln!("PANIC: {}", info);
+    events_dump(12);
+    let (hu, hs, fa) = unsafe { (core::ptr::read(&raw const HEAP_USED), core::ptr::read(&raw const HEAP_SIZE), core::ptr::read(&raw const FRAMES_ALLOCATED)) };
+    kprintln!("[mem] heap used {} B of {} B, frames allocated {}, uptime {} s", hu, hs, fa, ticks() / 100);
     loop {
         unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
     }

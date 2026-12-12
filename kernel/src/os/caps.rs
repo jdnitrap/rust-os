@@ -67,11 +67,12 @@ pub fn required_cap(nr: u64, a1: u64, a3: u64, me: usize) -> u32 {
 pub fn cap_require(need: u32, nr: u64) -> bool {
     unsafe {
         let me = CURRENT;
-        let t = &mut (&mut *core::ptr::addr_of_mut!(TASKS))[me];
+        let t = &mut tasks()[me];
         if t.cr3 == 0 || need == 0 || t.caps & need == need { return true; }
         if t.denied_logged & need != need {
             t.denied_logged |= need;
             kprintln!("[CAP] deny pid={} prog={} syscall={} needs={}", me, t.name, nr, caps_string(need));
+            event(EV_CAP_DENY, me as u64, nr);
         }
         false
     }
@@ -79,7 +80,7 @@ pub fn cap_require(need: u32, nr: u64) -> bool {
 
 /// Check + audit for a syscall entry. Returns true if allowed.
 pub fn cap_check(nr: u64, a1: u64, a3: u64) -> bool {
-    let me = unsafe { CURRENT };
+    let me = current();
     cap_require(required_cap(nr, a1, a3, me), nr)
 }
 

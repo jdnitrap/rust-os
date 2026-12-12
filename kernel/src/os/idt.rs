@@ -51,6 +51,7 @@ ISR_NOERR 31
 ISR_NOERR \n
 .endr
 
+.global isr_common
 isr_common:
     push rax
     push rbx

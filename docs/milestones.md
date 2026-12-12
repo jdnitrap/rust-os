@@ -94,7 +94,7 @@ HALT
 Free rein may finish these anytime (and may revisit). Keep [`VALIDATION.md`](VALIDATION.md) honest.
 
 - [x] Directories / real path walk (`mkdir`, `chdir`, …) — M7 *(Claude: suite green; confirm in VALIDATION)*
-- [x] Usable RAM beyond 1 GiB (high-half direct map, top-down frame pool) + kernel W^X — M3 *(done in QEMU; a true higher-half *link* of the kernel image is still open)*
+- [x] Usable RAM beyond 1 GiB (high-half direct map, top-down frame pool) + kernel W^X — M3 *(done in QEMU, including the true higher-half kernel link and removal of the identity map)*
 - [x] Heap double-free detection — M3 *(detects freeing already-free/out-of-heap memory; see VALIDATION)*
 - [ ] SMP-oriented locking (or keep single-CPU explicitly forever) — M4/M5
 - [x] `fork` + `exec` + exit status + real signals — M6 *(Claude: validated, see VALIDATION)*

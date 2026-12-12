@@ -50,6 +50,10 @@ pub fn pci_find(vendor: u16, device: u16) -> Option<PciDev> {
     unsafe { (&*core::ptr::addr_of!(PCI_DEVS)).iter().find(|d| d.vendor == vendor && d.device == device).copied() }
 }
 
+pub fn pci_find_all(vendor: u16, device: u16) -> Vec<PciDev> {
+    unsafe { (&*core::ptr::addr_of!(PCI_DEVS)).iter().filter(|d| d.vendor == vendor && d.device == device).copied().collect() }
+}
+
 pub fn pci_class_name(class: u8, sub: u8) -> &'static str {
     match (class, sub) {
         (0x01, 0x01) => "IDE controller", (0x01, 0x06) => "SATA controller", (0x01, _) => "storage controller",

@@ -120,6 +120,7 @@ fn send_rst(dst: [u8; 4], sport: u16, dport: u16, seq: u32, ack: u32) {
 // ---------------- API used by the fd layer / syscalls ----------------
 
 pub fn tcp_connect(ip: [u8; 4], port: u16) -> Option<usize> {
+    if tcps().iter().filter(|x| x.is_some()).count() >= 128 { return None; }
     if !net().configured { return None; }
     let lport = {
         let n = NEXT_PORT.load(core::sync::atomic::Ordering::Relaxed);
@@ -145,6 +146,7 @@ pub fn tcp_connect(ip: [u8; 4], port: u16) -> Option<usize> {
 }
 
 pub fn tcp_listen(port: u16) -> Option<usize> {
+    if tcps().iter().filter(|x| x.is_some()).count() >= 128 { return None; }
     let f = irq_save();
     let r = if tcps().iter().flatten().any(|s| s.st == St::Listen && s.lport == port) { None } else { Some(new_sock(St::Listen, port, [0; 4], 0)) };
     irq_restore(f);
@@ -284,6 +286,7 @@ pub fn tcp_input(sip: [u8; 4], seg: &[u8]) {
     let mut sid = t.iter().position(|s| matches!(s, Some(s) if s.lport == dport && s.rip == sip && s.rport == sport && s.st != St::Listen && s.st != St::Closed));
     if sid.is_none() && flags & SYN != 0 && flags & ACK == 0 {
         if let Some(l) = t.iter().position(|s| matches!(s, Some(s) if s.st == St::Listen && s.lport == dport)) {
+            if t.iter().filter(|x| x.is_some()).count() >= 128 { irq_restore(f); return; } // table full: drop the SYN
             let c = new_sock(St::SynRcvd, dport, sip, sport);
             let s = tcps()[c].as_mut().unwrap();
             s.rcv_nxt = seq.wrapping_add(1);

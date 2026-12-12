@@ -18,7 +18,7 @@ pub fn status_string() -> String {
     let (y, mo, d, h, mi, se) = civil_from_unix(unix_time());
     let (live, total) = {
         let f = irq_save();
-        let t = unsafe { &*core::ptr::addr_of!(TASKS) };
+        let t = { tasks() };
         let r = (t.iter().filter(|x| x.state == T_READY || x.state == T_SLEEP).count(), t.len());
         irq_restore(f);
         r
@@ -28,15 +28,24 @@ pub fn status_string() -> String {
         "RustOS v0.1.0  host={} generation={} profile={}\n\
          uptime: {} s   time: {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\n\
          memory: {} KiB usable, heap {} B used / {} B free, frames {} allocated / {} free\n\
-         tasks: {} live, {} slots ever used\n\
+         tasks: {} live, {} slots ever used   irqs: timer={} kbd={} serial={} other={}\n\
          net: {}\n\
-         disk: {}   files: {}   autosyncs: {} (failed {})\n",
+         disk: {}   files: {}   autosyncs: {} (failed {})   events recorded: {}\n",
         hostname(), generation(), if is_strict() { "strict" } else { "compat" },
         ticks() / 100, y, mo, d, h, mi, se,
         unsafe { TOTAL_RAM } / 1024, unsafe { HEAP_USED }, heap_free_bytes(), unsafe { FRAMES_ALLOCATED },
         frames_free(),
-        live, total, netinfo_string(), disk, vfs_list().len(), AUTOSYNCS.load(core::sync::atomic::Ordering::Relaxed), AUTOSYNC_FAILS.load(core::sync::atomic::Ordering::Relaxed),
+        live, total, irq_counts()[0], irq_counts()[1], irq_counts()[2], irq_counts()[3], netinfo_string(), disk, vfs_list().len(), AUTOSYNCS.load(core::sync::atomic::Ordering::Relaxed), AUTOSYNC_FAILS.load(core::sync::atomic::Ordering::Relaxed), event_count(),
     )
+}
+
+/// The mount table, one line per mount.
+pub fn mounts_string() -> String {
+    let mut s = String::new();
+    s.push_str("/            initrd (tar)   ro\n");
+    s.push_str("/home        tmpfs          rw  persisted\n/state       tmpfs          rw  persisted\n/tmp         tmpfs          rw  volatile\n");
+    if fat_mounted() { s.push_str(&alloc::format!("/{:<11} {} (disk 1)   ro\n", MOUNT_POINT, fat_kind_name())); }
+    s
 }
 
 pub fn ready_banner() {

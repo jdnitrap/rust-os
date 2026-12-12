@@ -5,7 +5,7 @@ use core::arch::asm;
 pub fn syscall(nr: u64, a: u64, b: u64, c: u64) -> u64 {
     let ret: u64;
     unsafe {
-        asm!("int 0x80", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, options(nostack));
+        asm!("syscall", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, out("rcx") _, out("r11") _, options(nostack));
     }
     ret
 }
@@ -44,7 +44,7 @@ pub fn spawn_io(name: &str, args: &str, stdin: u64, stdout: u64) -> Option<u64> 
 pub fn syscall5(nr: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
     let ret: u64;
     unsafe {
-        asm!("int 0x80", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, in("r8") d, in("r9") e, options(nostack));
+        asm!("syscall", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, in("r8") d, in("r9") e, out("rcx") _, out("r11") _, options(nostack));
     }
     ret
 }
@@ -71,7 +71,7 @@ fn syscall_rf(name: &str, buf: &mut [u8]) -> u64 {
 pub fn syscall4(nr: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
     let ret: u64;
     unsafe {
-        asm!("int 0x80", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, in("r8") d, options(nostack));
+        asm!("syscall", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, in("r8") d, out("rcx") _, out("r11") _, options(nostack));
     }
     ret
 }
@@ -250,4 +250,11 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 pub extern "C" fn _start() -> ! {
     crate::main();
     exit()
+}
+
+/// The legacy software-interrupt entry (still supported by the kernel); used by tests to prove both paths work.
+pub fn syscall_int80(nr: u64, a: u64, b: u64, c: u64) -> u64 {
+    let ret: u64;
+    unsafe { asm!("int 0x80", inlateout("rax") nr => ret, in("rdi") a, in("rsi") b, in("rdx") c, options(nostack)); }
+    ret
 }

@@ -2,7 +2,7 @@
 use super::*;
 
 core::arch::global_asm!(r#"
-.section .text.boot, "ax"
+.section .boot.text, "ax"
 .code32
 .global _start
 _start:
@@ -10,21 +10,28 @@ _start:
     mov esp, offset boot_stack_top
     mov esi, ebx                 # multiboot info ptr (kept in esi)
 
-    # zero page tables
+    # zero the four boot page tables (contiguous): pml4, pdpt, pdpt_hh, pd
     mov edi, offset pml4
     xor eax, eax
-    mov ecx, 3072
+    mov ecx, 4096
     rep stosd
 
-    # PML4[0] -> PDPT, PDPT[0] -> PD, PD = 512 x 2MiB identity (first 1GiB)
+    # Identity map (needed only until the kernel has its direct map): PML4[0] -> PDPT[0] -> PD
+    # Higher half: PML4[511] -> PDPT_HH[510] -> the SAME PD  => virtual 0xFFFFFFFF80000000 + x == physical x (first 1 GiB)
     mov eax, offset pdpt
     or  eax, 3
     mov [pml4], eax
     mov eax, offset pd
     or  eax, 3
     mov [pdpt], eax
+    mov eax, offset pdpt_hh
+    or  eax, 3
+    mov [pml4 + 511*8], eax
+    mov eax, offset pd
+    or  eax, 3
+    mov [pdpt_hh + 510*8], eax
     mov edi, offset pd
-    mov eax, 0x83
+    mov eax, 0x83                # P | W | PS
     mov ecx, 512
 1:  mov [edi], eax
     add eax, 0x200000
@@ -48,20 +55,26 @@ _start:
     ljmp 0x08, offset long_mode_entry
 
 .code64
-long_mode_entry:
+long_mode_entry:                 # still at the low (identity-mapped) addresses
     mov ax, 0x10
     mov ss, ax
     mov ds, ax
     mov es, ax
     mov fs, ax
     mov gs, ax
-    mov rsp, offset boot_stack_top
-    mov edi, esi
+    mov edi, esi                 # multiboot info pointer (physical, zero-extended) -> first argument
+    movabs rax, offset higher_half
+    jmp rax                      # leave the identity map behind: from here on we run at 0xFFFFFFFF80100000+
+
+.section .text, "ax"
+.code64
+higher_half:
+    lea rsp, [rip + kernel_stack_top]
     call kernel_main
 2:  hlt
     jmp 2b
 
-.section .rodata
+.section .boot.rodata, "a"
 .align 8
 gdt64:
     .quad 0
@@ -73,13 +86,19 @@ gdt64_ptr:
     .long gdt64
     .long 0
 
-.section .bss
+.section .boot.bss, "aw", @nobits
 .align 4096
-pml4: .skip 4096
-pdpt: .skip 4096
-pd:   .skip 4096
+pml4:    .skip 4096
+pdpt:    .skip 4096
+pdpt_hh: .skip 4096
+pd:      .skip 4096
 .align 16
-boot_stack: .skip 16384
+boot_stack: .skip 4096
 boot_stack_top:
+
+.section .bss, "aw", @nobits
+.align 16
+kernel_stack: .skip 16384
+kernel_stack_top:
 "#);
 

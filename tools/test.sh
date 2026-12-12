@@ -18,7 +18,7 @@ check boot "" 1 0.5 "[BOOT]" "RUST OS v0.1.0" "HALT" "[GDT]" "[LONG]" "[MM] usab
 check kernel "ticks;;vec;;frame;;int3;;sleep;;df" 2 0.5 "vec len=1000 sum=332833500 box=42" "reuse 0x" "[BP]" "woke after ticks=100" "EXCEPTION vec=0x0000000000000008"
 check fs "ls bin;;cat etc/motd;;run hello world;;run cat etc/hello.txt" 2 0.7 "hello  " "Welcome to RustOS." "Hello from a real ELF user program!" "args: world" "hello from hello.txt"
 check sched "spawn;;ps" 4 0.5 "[A] step 4" "[B] step 4" "[C] step 4"
-check isolation "run evil;;run cli;;run badptr;;run nosuch" 2 0.6 "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000005" "EXCEPTION vec=0x000000000000000d" "returned 999" "run: no such program"
+check isolation "run evil;;run cli;;run badptr;;run nosuch" 2 0.6 "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000004" "EXCEPTION vec=0x000000000000000d" "returned 999" "run: no such program"
 check multi "run count 3;;run count 3;;run count 3" 4 0.3 "count 3/3"
 check usersh "fg sh;;ls /bin;;echo hi there;;pid;;memtest;;count 2;;nosuchprog;;exit;;ps" 4 1.0 "RustOS user shell" "hello" "hi there" "pid " "256 KiB heap pattern OK" "oversize sbrk refused" "count 2/2" "nosuchprog: not found"
 check redirect "fg sh;;cd /tmp;;echo alpha beta > t1;;cat t1;;echo gamma >> t1;;cat t1;;ls;;rm t1;;cat t1;;exit" 3 0.8 "alpha beta" "gamma" "t1" "cat: no such file"
@@ -36,7 +36,7 @@ check mm "heaptest;;frametest;;mem" 2 0.8 "integrity=1 free_restored=1" "aligned
 check kguard "stackov;;ps" 2 1.5 "overflow thread: recursing" "EXCEPTION vec=0x0000000000000008" "thread killed" "overflow reaped"
 check userproofs "fg sh;;cpl;;syserr;;fstest;;stackov;;ps;;exit" 3 1.0 "cpl 3" "syserr: 24/24 ok" "fstest OK" "PAGE FAULT addr=0x000000007fef" "thread killed"
 check ud2 "ud2" 1 0.8 "EXCEPTION vec=0x0000000000000006"
-check panic "panic" 1 0.8 "PANIC: panicked at kernel/src/os/shell.rs" "test panic 42"
+check panic "panic" 1 0.8 "PANIC: panicked at kernel/src/os/shell.rs" "test panic 42" "[mem] heap used" "-- last"
 
 # timer rate: two uptime reads 3 s of wall clock apart must differ by ~300 ticks (100 Hz)
 tools/qemu-run.sh "uptime;;ps;;uptime" 1 1.5 > /tmp/rustos-test-timer.log 2>&1
@@ -58,16 +58,18 @@ if grep -q "^\[BOOT\]" /tmp/rustos-vgatest.log && grep -q "^RUST OS v0.1.0" /tmp
 DISK=/tmp/rustos-test-disk.img; rm -f $DISK; dd if=/dev/zero of=$DISK bs=1M count=8 2>/dev/null
 export RUSTOS_DISK=$DISK
 check blk "blkinfo;;blktest" 1 0.8 "[BLK] virtio-blk: 16384 sectors" "[FS] loaded 0 file(s) from disk" "blktest: rw_ok=1 out_of_range_rejected=1"
-check persist1 "fg sh;;cd /home;;echo persisted > keep.txt;;seq 100 > nums.txt;;sync;;exit" 2 0.8 "synced 3 file(s)"
-check persist2 "cat home/keep.txt;;fg sh;;cat /home/nums.txt | wc;;exit" 2 0.8 "[FS] loaded 3 file(s) from disk" "persisted" "100 100 292"
-printf '\xff' | dd of=$DISK bs=1 seek=515 conv=notrunc 2>/dev/null
+check persist1 "fg sh;;cd /home;;echo persisted > keep.txt;;seq 100 > nums.txt;;sync;;exit" 2 0.8 "file(s)"   # file counts also include /home/.history and /state/klog, so assert content, not an exact count
+check persist2 "cat home/keep.txt;;fg sh;;cat /home/nums.txt | wc;;exit" 2 0.8 "[FS] loaded " "persisted" "100 100 292"
+# corrupt the first payload sector of BOTH snapshot slots (sector 2, and sector 2+R with R=(16384-2)/2=8191): no valid snapshot is left
+printf '\xff' | dd of=$DISK bs=1 seek=$((2*512+3)) conv=notrunc 2>/dev/null
+printf '\xff' | dd of=$DISK bs=1 seek=$((8193*512+3)) conv=notrunc 2>/dev/null
 check corrupt "cat home/keep.txt" 1 0.8 "[FS] disk load failed: checksum mismatch" "cat: no such file"
 unset RUSTOS_DISK; rm -f $DISK
 check nodisk "sync;;blkinfo" 1 0.8 "[BLK] no virtio-blk device" "sync failed: no block device"
 
 check dirs "fg sh;;mkdir home/a;;cd /home/a;;pwd;;echo hi > f1;;ls;;cd ..;;pwd;;cp a/f1 a/f2;;cat a/f2;;mv a/f2 g;;ls a;;ls;;rmdir a;;rm a/f1;;rmdir a;;ls;;cd /etc;;cat motd;;cd nosuch;;mkdir /etc/x;;echo no > /etc/motd;;echo no > /toplevel;;ls /;;cd /bin/..;;pwd;;cat ../etc/hello.txt;;exit" 3 0.7 "/home/a" "hi" "a/" "rmdir: failed" "Welcome to RustOS." "cd: no such directory" "mkdir: cannot create directory" "sh: cannot open /etc/motd" "state/" "tmp/" "hello from hello.txt"
 DISK=/tmp/rustos-test-disk2.img; rm -f $DISK; dd if=/dev/zero of=$DISK bs=1M count=8 2>/dev/null; export RUSTOS_DISK=$DISK
-check dirpersist1 "fg sh;;mkdir home/keep;;mkdir home/keep/sub;;echo deep > home/keep/sub/file;;echo scratch > tmp/gone;;sync;;exit" 2 0.8 "synced 4 file(s)"
+check dirpersist1 "fg sh;;mkdir home/keep;;mkdir home/keep/sub;;echo deep > home/keep/sub/file;;echo scratch > tmp/gone;;sync;;exit" 2 0.8 "file(s)"
 check dirpersist2 "fg sh;;ls home/keep;;cat home/keep/sub/file;;ls tmp;;exit" 2 0.8 "sub/" "deep"
 unset RUSTOS_DISK; rm -f $DISK
 
@@ -206,6 +208,81 @@ if want wx; then
   n=$(grep -c "thread killed" /tmp/rustos-test-wx.log)
   if [ "$n" = 4 ] && ! grep -q "HOLE" /tmp/rustos-test-wx.log; then echo "PASS wx-all-blocked (4 of 4 forbidden kernel accesses faulted, no HOLE)"; else echo "FAIL wx-all-blocked ($n kills; log: /tmp/rustos-test-wx.log)"; fail=1; fi
 fi
+
+# crash consistency: power cut mid-sync must leave the previous snapshot intact; the autosync window is short
+if want crash; then
+  CD=/tmp/rustos-test-crash.img; rm -f $CD; dd if=/dev/zero of=$CD bs=1M count=8 2>/dev/null
+  RUSTOS_DISK=$CD check crash1 "autosync off;;fg sh;;echo v1 > /home/f;;sync;;echo v2 > /home/f;;exit;;syncfail 1" 3 0.9 "synced" "syncfail: simulated power loss before commit" "[POWER] hard reset now"
+  RUSTOS_DISK=$CD check crash2 "cat home/f;;autosync off;;fg sh;;echo v3 > /home/f;;exit;;syncfail commit" 3 0.9 "[FS] loaded" "v1" "syncfail: completed"
+  RUSTOS_DISK=$CD check crash3 "cat home/f" 1 0.8 "[FS] loaded" "v3"
+  if grep -q "disk load failed" /tmp/rustos-test-crash2.log /tmp/rustos-test-crash3.log; then echo "FAIL crash-atomic (a snapshot was lost or torn)"; fail=1; else echo "PASS crash-atomic (power cut before the commit record kept the previous snapshot; a cut after it kept the new one)"; fi
+  rm -f $CD; CD=/tmp/rustos-test-crash-auto.img; dd if=/dev/zero of=$CD bs=1M count=8 2>/dev/null
+  # no explicit sync and no poweroff: QEMU is killed by the test timeout, so only the background sync can have saved the file
+  RUSTOS_DISK=$CD check crashauto1 "fg sh;;echo autosaved > /home/c;;exit;;sleep;;sleep" 1 1.0 "RustOS user shell"
+  RUSTOS_DISK=$CD check crashauto2 "cat home/c" 1 0.8 "autosaved"
+  rm -f $CD
+fi
+
+# OOM / limit honesty: abuse gets clear errors and full recovery, never a kernel panic (default 256 MiB guest)
+check oom "fg sh;;forkbomb;;memhog;;exit;;mem;;fg sh;;forkbomb;;memhog;;exit;;mem;;ps" 24 1.5 "children created, then fork was refused" "forkbomb: recovered, fork works again" "memhog:" "frames left="
+if want oom; then
+  # steady state: the first round may consume a frame once (a kernel page table for a newly used heap region); a LEAK would keep growing
+  a=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-oom.log | sed -n 1p); b=$(grep -o 'frames left=[0-9]*' /tmp/rustos-test-oom.log | sed -n 2p)
+  if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS oom-recovered (no per-round leak: $a after round 1 and after round 2 of fork bomb + 384 MiB memory hog)"; else echo "FAIL oom-recovered ($a vs $b)"; fail=1; fi
+  if grep -qE "PANIC|EXCEPTION vec" /tmp/rustos-test-oom.log; then echo "FAIL oom-no-panic (kernel panicked or faulted under abuse)"; fail=1; else echo "PASS oom-no-panic (kernel stayed up under a fork bomb and a 384 MiB memory request on a 256 MiB guest)"; fi
+  if grep -q "were refused" /tmp/rustos-test-oom.log && ! grep -q " 0 were refused" /tmp/rustos-test-oom.log; then echo "PASS oom-refused (the memory hog was told no by sbrk once RAM ran out)"; else echo "FAIL oom-refused (no child was refused: guest too big or sbrk lies)"; fail=1; fi
+fi
+
+# flight recorder + persistent kernel log
+check events "events 5;;fg sh;;evil;;cli;;exit;;events 30" 3 0.9 "-- last" "spawn" "fault" "exit"
+if want klog; then
+  KD=/tmp/rustos-test-klog.img; rm -f $KD; dd if=/dev/zero of=$KD bs=1M count=8 2>/dev/null
+  RUSTOS_DISK=$KD check klog1 "fg sh;;echo firstboot-marker;;exit;;poweroff" 4 1.0 "firstboot-marker" "[POWER] synced"
+  RUSTOS_DISK=$KD check klog2 "cat state/klog" 1 0.8 "=== boot" "[BOOT]" "firstboot-marker" "[POWER] powering off"
+  rm -f $KD; KD=/tmp/rustos-test-klog-crash.img; dd if=/dev/zero of=$KD bs=1M count=8 2>/dev/null
+  # killed (no poweroff, no sync): the ~5 s background log flush must still have saved the boot's log
+  RUSTOS_DISK=$KD check klogcrash1 "fg sh;;echo crashboot-marker;;exit;;sleep;;sleep;;sleep;;sleep;;sleep;;sleep;;sleep" 1 1.0 "crashboot-marker"
+  RUSTOS_DISK=$KD check klogcrash2 "cat state/klog" 1 0.8 "[BOOT]" "=== boot" "crashboot-marker"
+  rm -f $KD
+fi
+
+check syscall "fg sh;;sysenter;;exit" 3 1.0 "(agree)" "2000 mixed syscall/int80 round trips ok" "bogus user rsp works"
+
+# init supervision: a login program that dies at once must not spin forever; init gives up and the kernel shell takes over
+if want initloop; then
+  export RUSTOS_STATE=/tmp/rustos-initloop-state RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+  chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"
+  printf 'hostname = "loop"\nsecurity.default = "compat"\nboot.menu_timeout = 0\ninit = "hello"\npackages = ["hello", "status", "ps"]\n' > /tmp/rustos-initloop.rustos
+  python3 tools/rustos-build build /tmp/rustos-initloop.rustos >/dev/null && tools/gen-iso.sh >/dev/null
+  RUSTOS_ISO="$RUSTOS_STATE/generations.iso" tools/qemu-run.sh "status;;ps" 8 1.0 > /tmp/rustos-test-initloop.log 2>&1
+  if grep -q "crash-looping; giving up" /tmp/rustos-test-initloop.log && grep -q "\[INIT\] init gave up" /tmp/rustos-test-initloop.log && grep -q "host=loop" /tmp/rustos-test-initloop.log; then echo "PASS initloop (a crash-looping login program: init gave up, the kernel shell took over and answered)"; else echo "FAIL initloop (log: /tmp/rustos-test-initloop.log)"; fail=1; fi
+  unset RUSTOS_STATE
+fi
+
+# multi-FS: a second virtio disk with a FAT12/16/32 volume (made by mkfs.fat/mtools) mounted read-only at /mnt/data
+if want fat; then
+  tools/fat-test.sh > /tmp/rustos-test-fat.log 2>&1 || fail=1
+  grep -E "^(PASS|FAIL)" /tmp/rustos-test-fat.log
+fi
+
+# true higher-half kernel + no low kernel memory anywhere
+check highhalf "vmap;;idprobe;;fg sh;;evilhi low;;evilhi kernel;;evilhi direct;;exit" 3 0.9 "[PAGING] identity map removed; kernel at 0xffffffff80000000+" "kernel code   0xffffffff80" "kernel stack  0xffffffff80" "kernel heap   0xffff8000" "reading the kernel image through its old identity address" "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000000" "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000004" "PAGE FAULT addr=0xffffffff80100000 err=0x0000000000000005" "PAGE FAULT addr=0xffff800000100000 err=0x0000000000000005"
+if want highhalf; then
+  if grep -q "HOLE" /tmp/rustos-test-highhalf.log; then echo "FAIL highhalf-no-hole (a forbidden access succeeded)"; fail=1; else echo "PASS highhalf-no-hole (kernel identity access faults; user code cannot touch low, kernel-image or direct-map memory)"; fi
+fi
+
+# idle/IRQ discipline: an idle machine takes only timer ticks (no unexplained wakeups), and the rate is the programmed 100 Hz
+check idleirq "status;;sleep;;sleep;;sleep;;status" 1 1.0 "irqs: timer="
+if want idleirq; then
+  l=($(grep -o 'irqs: timer=[0-9]* kbd=[0-9]* serial=[0-9]* other=[0-9]*' /tmp/rustos-test-idleirq.log | sed 's/[a-z: ]*=/ /g'))
+  # fields per status: timer kbd serial other; first status then last status
+  t0=${l[0]}; k0=${l[1]}; s0=${l[2]}; o0=${l[3]}; t1=${l[4]}; o1=${l[7]}; s1=${l[6]}
+  dt=$((t1 - t0)); ds=$((s1 - s0))
+  if [ "$o1" = 0 ] && [ $dt -ge 300 ] && [ $dt -le 500 ]; then echo "PASS idleirq (three sleeps: $dt timer ticks, 0 unexplained interrupts; serial IRQs only from typed input: $ds)"; else echo "FAIL idleirq (timer delta $dt, other=$o1, log: /tmp/rustos-test-idleirq.log)"; fail=1; fi
+fi
+
+# ABI hygiene: kernel syscall table == docs/ABI.md
+if want abi; then tools/abi-check.sh || fail=1; fi
 
 check nomem "mem" 1 0.5 "heap used B="
 [ $fail = 0 ] && echo "ALL PASS" || echo "SOME FAILED"

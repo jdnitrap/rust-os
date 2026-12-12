@@ -26,4 +26,4 @@ TIMEOUT_BIN="$(command -v timeout || echo /run/current-system/sw/bin/timeout)"
     HOME="${HOME:-/tmp}" \
     TERM=dumb \
     "$TIMEOUT_BIN" $((EXTRA + 4 + ${#CA[@]} + 2)) \
-    "$QEMU" -cdrom "${RUSTOS_ISO:-$B/kernel.iso}" -boot d -serial stdio -display none -m ${RUSTOS_MEM:-256} -no-reboot ${RUSTOS_DISK:+-drive file=$RUSTOS_DISK,format=raw,if=virtio} ${RUSTOS_NET_ARGS--netdev user,id=n0 -device virtio-net-pci,netdev=n0} 2>&1
+    "$QEMU" -cdrom "${RUSTOS_ISO:-$B/kernel.iso}" -boot d -serial stdio -display none -m ${RUSTOS_MEM:-256} -no-reboot ${RUSTOS_DISK:+-drive file=$RUSTOS_DISK,format=raw,if=virtio} ${RUSTOS_DISK2:+-drive file=$RUSTOS_DISK2,format=raw,if=virtio} ${RUSTOS_NET_ARGS--netdev user,id=n0 -device virtio-net-pci,netdev=n0} 2>&1

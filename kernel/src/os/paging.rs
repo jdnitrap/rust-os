@@ -157,12 +157,11 @@ pub fn write_cr3(v: u64) { unsafe { core::arch::asm!("mov cr3, {}", in(reg) v, o
 pub fn new_address_space() -> Option<u64> {
     unsafe {
         let kpml4 = pptr::<u64>(KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed));
-        let kpdpt = pptr::<u64>(*kpml4 & ADDR_MASK);
         let root = alloc_frame()?;
         let pdpt = match alloc_frame() { Some(f) => f, None => { free_frame(root); return None; } };
         core::ptr::copy_nonoverlapping(kpml4, pptr::<u64>(root), 512);
         core::ptr::write_bytes(pptr::<u8>(pdpt), 0, 4096);
-        *pptr::<u64>(pdpt) = *kpdpt; // slot 0: shared 1 GiB identity mapping (kernel image, heap)
+        // PDPT slot 0 stays empty: user address spaces contain NO low kernel memory (the kernel lives in PML4[511] and the direct map)
         *pptr::<u64>(root) = pdpt | P_PRESENT | P_WRITE | P_USER; // (slot 256, the direct map, was copied above)
         Some(root)
     }
@@ -234,13 +233,14 @@ extern "C" {
 /// kernel itself cannot write through read-only mappings. Splits the first 2 MiB into 4 KiB pages.
 pub fn kernel_wx_init() {
     unsafe {
+        // the PD shared by the identity map and the higher half: PML4[511] -> PDPT[510] -> PD
         let pml4 = pptr::<u64>(read_cr3());
-        let pdpt = pptr::<u64>(*pml4 & ADDR_MASK);
-        let pd = pptr::<u64>(*pdpt & ADDR_MASK);
+        let pdpt = pptr::<u64>(*pml4.add(511) & ADDR_MASK);
+        let pd = pptr::<u64>(*pdpt.add(510) & ADDR_MASK);
         // everything from 2 MiB up (heap, free RAM, device windows): not executable
         for i in 1..512 { if *pd.add(i) & P_PRESENT != 0 { *pd.add(i) |= F_NX; } }
-        let text_end = ((core::ptr::addr_of!(_text_end) as u64) + 0xfff) & !0xfff;
-        let ro_end = ((core::ptr::addr_of!(_rodata_end) as u64) + 0xfff) & !0xfff;
+        let text_end = (kernel_phys(core::ptr::addr_of!(_text_end) as u64) + 0xfff) & !0xfff;
+        let ro_end = (kernel_phys(core::ptr::addr_of!(_rodata_end) as u64) + 0xfff) & !0xfff;
         let ptf = alloc_frame().expect("kernel_wx_init: no frame");
         let pt = pptr::<u64>(ptf);
         for i in 0..512u64 {
@@ -255,4 +255,35 @@ pub fn kernel_wx_init() {
         // CR0.WP: supervisor writes honour read-only pages
         core::arch::asm!("mov {t}, cr0", "or {t}, 0x10000", "mov cr0, {t}", t = out(reg) _, options(nostack));
     }
+}
+
+/// Visit every present user leaf page (virtual 0x4000_0000 and up, i.e. PDPT slots >= 1) of address space `root`:
+/// f(vaddr, physical frame, pte). The page tables themselves are the record of what a process owns — nothing is tracked on the heap.
+pub fn for_each_user_page(root: u64, mut f: impl FnMut(u64, u64, u64)) {
+    unsafe {
+        let pml4 = pptr::<u64>(root);
+        let pdpt = pptr::<u64>(*pml4 & ADDR_MASK);
+        for i in 1..512u64 {
+            let e3 = *pdpt.add(i as usize);
+            if e3 & P_PRESENT == 0 || e3 & P_HUGE != 0 { continue; }
+            let pd = pptr::<u64>(e3 & ADDR_MASK);
+            for j in 0..512u64 {
+                let e2 = *pd.add(j as usize);
+                if e2 & P_PRESENT == 0 || e2 & P_HUGE != 0 { continue; }
+                let pt = pptr::<u64>(e2 & ADDR_MASK);
+                for k in 0..512u64 {
+                    let e1 = *pt.add(k as usize);
+                    if e1 & P_PRESENT != 0 { f((i << 30) | (j << 21) | (k << 12), e1 & ADDR_MASK, e1); }
+                }
+            }
+        }
+    }
+}
+
+/// Free every data frame mapped in the user part of `root` (not the page-table frames; see `free_address_space`).
+pub fn free_user_frames(root: u64) { for_each_user_page(root, |_, fr, _| free_frame(fr)); }
+
+/// Page-table flags for a user page.
+pub fn user_page_flags(rw: bool, exec: bool) -> u64 {
+    (if rw { F_USER_RW } else { F_USER_RO }) | (if exec { 0 } else { F_NX })
 }

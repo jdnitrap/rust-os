@@ -32,12 +32,12 @@ Practical order: **soak/flakes → higher-half staged → mounts/crash-window �
 
 1. **Higher-half / drop 1 GiB identity-map ceiling** — biggest soft floor; stage carefully with suite + soak after each stage.
 2. **User/kernel execute separation** — NX exists; identity-map still blurs the line.
-3. **`sysret` + real init** — leave debug `fg sh` behind for generation boots where intended.
-4. **Page-fault / OOM honesty** — clear kills; no silent hang when heap/frames are exhausted.
+3. **`syscall` entry + real init** — ✅ done: SYSCALL via MSRs (iretq exit by design), user-space `/bin/init` supervisor; generation boots go straight to the login shell. (`sysretq` fast exit and orphan re-parenting remain open under M6.)
+4. **Page-fault / OOM honesty** — ✅ done (`oom*`): bounded processes/fds/sockets, heap sized from RAM, clean refusals, full recovery, no kernel panic; found and fixed a heap-exhaustion design flaw and an O(n²) free path.
 
 ### Storage / VFS
 
-5. **Mounts / multi-FS** — beyond single tmpfs + initrd + disk snapshot.
+5. **Mounts / multi-FS** — ✅ done: multi-disk block layer + read-only FAT12/16/32 mounted at `/mnt/data` (`fat:*`). Open: writable second FS, runtime mount syscall.
 6. **Crash window** — shrink or document the ~5 s sync loss; sync-on-critical-path for important files if needed.
 7. **Block layer completeness** — one stable block API (PCI + virtio done directionally); keep virtio-only until metal, API-stable.
 
@@ -52,12 +52,12 @@ Practical order: **soak/flakes → higher-half staged → mounts/crash-window �
 11. **Unsafe / `static mut` headroom** — stay under ceiling with room to breathe; ratchet down when possible.
 12. **usermem / `copy_*` coverage** — every new syscall uses the seam.
 13. **Cap holes pass** — write-after-drop done; sweep other TOCTOUs; keep strict practical.
-14. **Syscall surface freeze lite** — document stable vs debug so ABI does not thrash.
+14. **Syscall surface freeze lite** — ✅ `docs/ABI.md` + `abi` drift check.
 
 ### Observability (ground, not GUI)
 
-15. **Persistent or ring-buffer logs** that survive one reboot (e.g. small `/state/log`).
-16. **Flight-recorder lite** — last N events (fault, cap deny, sync) for soak forensics.
+15. **Persistent or ring-buffer logs** that survive one reboot — ✅ `/state/klog` (`klog*`).
+16. **Flight-recorder lite** — ✅ last 128 events, dumped on panic (`events`).
 
 ### Process / proof
 

@@ -34,6 +34,9 @@ echo "$out" | grep -q "request timed out" && ok "denied syscall surfaces as an e
 echo "$out" | grep -q "^ok$" && ok "strict: ordinary file writes still work" || bad strictfs "no /tmp/ok"
 echo "$out" | grep -q "\[CAP\] deny .* prog=sync .*needs=sync" && ok "strict: persisting to disk needs the sync capability" || bad strictsync "$(echo "$out" | grep -i cap)"
 
+out=$(boot "fg sh;;ping 10.0.2.2;;exit;;events 30" 4 1.0)
+echo "$out" | grep -qE "cap-deny +a=0x[0-9a-f]+ b=0x36" && ok "flight recorder: the denied network syscall (54) is recorded as a cap-deny event" || bad evcap "$(echo "$out" | grep -E "cap-deny|last")"
+
 out=$(boot "fg -c net,fs,spawn sh;;ping 10.0.2.2;;exit" 5 1.0)
 echo "$out" | grep -q "4/4 replies" && ok "explicit grant (-c net) gives the shell network access" || bad grant "no replies"
 

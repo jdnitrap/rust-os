@@ -7,6 +7,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 //   - afterwards every byte of RAM is reachable at DIRECT_MAP_BASE + phys (supervisor-only, no-execute).
 // All code that touches a *frame* (page tables, user pages, DMA rings/buffers) goes through p2v/pptr.
 
+/// The kernel image is linked here + its physical address (see linker.ld): virtual = KERNEL_VIRT_OFFSET + physical.
+pub const KERNEL_VIRT_OFFSET: u64 = 0xFFFF_FFFF_8000_0000;
+/// Physical address of a symbol/static inside the kernel image.
+pub fn kernel_phys(v: u64) -> u64 { v - KERNEL_VIRT_OFFSET }
+
 pub const DIRECT_MAP_BASE: u64 = 0xFFFF_8000_0000_0000;
 pub const DIRECT_MAP_PML4_SLOT: usize = 256;
 static DIRECT_BASE: AtomicU64 = AtomicU64::new(0);
@@ -44,6 +49,16 @@ pub fn directmap_install(max_phys: u64, mut tables: impl FnMut() -> u64) -> bool
     DIRECT_MAP_BYTES.store(gibs << 30, Ordering::Relaxed);
     DIRECT_BASE.store(DIRECT_MAP_BASE, Ordering::Relaxed);
     true
+}
+
+/// Drop the boot identity map (PML4[0]). After this the kernel is reachable only through its higher-half image and the direct map,
+/// and new address spaces (which copy the kernel PML4) contain no low kernel memory at all.
+pub fn remove_identity_map() {
+    unsafe {
+        let pml4 = pptr::<u64>(read_cr3_raw() & 0x000f_ffff_ffff_f000);
+        *pml4 = 0;
+        core::arch::asm!("mov {t}, cr3", "mov cr3, {t}", t = out(reg) _, options(nostack));
+    }
 }
 
 fn read_cr3_raw() -> u64 {

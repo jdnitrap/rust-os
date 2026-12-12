@@ -21,8 +21,8 @@ fn is_interrupting(t: &Task, sig: u32) -> bool {
 
 /// True if the current task has a deliverable signal or was killed: blocking syscalls bail out (EINTR).
 pub fn cur_interrupted() -> bool {
-    unsafe {
-        let t = &(&*core::ptr::addr_of!(TASKS))[CURRENT];
+    {
+        let t = &cur_task();
         if t.killed { return true; }
         let mut p = t.pending;
         while p != 0 {
@@ -36,15 +36,16 @@ pub fn cur_interrupted() -> bool {
 
 /// Raise `sig` on task `i`. SIGKILL goes through kill_task. Caller has IRQs off.
 pub fn send_signal(i: usize, sig: u32) -> bool {
-    unsafe {
+    {
         if sig == 0 || sig >= 32 { return false; }
         if sig == SIGKILL { return kill_task(i); }
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         if i >= tasks.len() { return false; }
         let t = &mut tasks[i];
         if t.cr3 == 0 || t.state == T_DEAD || t.state == T_REAPED { return false; }
         if t.handlers[sig as usize] == 1 { return true; } // ignored: nothing to do
         t.pending |= 1 << sig;
+        event(EV_SIGNAL, i as u64, sig as u64);
         if is_interrupting(t, sig) && t.state == T_SLEEP { t.state = T_READY; } // wake blocked syscalls
         true
     }
@@ -76,7 +77,7 @@ pub fn deliver_signals(f: &mut TrapFrame) {
     unsafe {
         let me = CURRENT;
         loop {
-            let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+            let tasks = tasks();
             let t = &mut tasks[me];
             if t.pending == 0 || t.cr3 == 0 { return; }
             let sig = t.pending.trailing_zeros();
@@ -122,8 +123,8 @@ pub fn sys_sigreturn(f: &mut TrapFrame) -> u64 {
 pub fn sys_signal(sig: u64, handler: u64, restorer: u64) -> u64 {
     if sig == 0 || sig >= 32 || sig == SIGKILL as u64 { return u64::MAX; }
     if handler > 1 && (handler < USER_LO || handler >= USER_HI) { return u64::MAX; }
-    unsafe {
-        let t = &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT];
+    {
+        let t = &mut cur_task();
         t.handlers[sig as usize] = handler;
         if restorer != 0 { t.restorer = restorer; }
         if handler == 1 { t.pending &= !(1 << sig); } // ignoring discards pending

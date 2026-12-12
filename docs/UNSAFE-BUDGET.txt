@@ -15,6 +15,14 @@
 #   2026-12-12  firm-ground C1: physical-memory layer + high-half direct map for all RAM (physmem.rs), top-down multi-range frame pool,
 #               kernel W^X + CR0.WP (paging.rs), and four proof threads for it (shell.rs). unsafe 193 -> 201, loc ~4340 -> ~4490.
 #               Justification: raw page-table/MSR/CR access is inherent; every frame access now goes through one audited seam (p2v/pptr).
-UNSAFE_MAX=206
-STATIC_MUT_MAX=38
-KERNEL_LOC_MAX=4550
+#   2026-12-12  firm-ground C2-C4: crash-consistent A/B snapshot store (+disk_sync_ex test hook), frame allocation bitmap (O(1) double-free
+#               detection; replaced an O(n^2) list walk), per-process/fd/socket limits, heap sized from RAM, page-table-derived user
+#               memory accounting (removed the per-page heap record). ~+130 loc, unsafe flat; new globals are atomics (no static mut).
+#   2026-12-12  flight recorder (events.rs, atomics only), persistent kernel log, SYSCALL/MSR entry (syscall_entry.rs: wrmsr/rdmsr +
+#               asm), user-space init hook. ~+70 loc, +1 unsafe (MSR access); no new static mut.
+#   2026-12-12  multi-FS: read-only FAT12/16/32 driver + multi-disk block layer + mount hooks (+~270 loc, 4 unsafe, 1 static mut).
+#               At the same time: ONE accessor for the task table / current task (sched.rs: tasks(), current(), cur_task()) replaced ~47
+#               raw dereferences, so unsafe fell 213 -> 181. Budgets ratcheted down accordingly (unsafe 212 -> 190).
+UNSAFE_MAX=190
+STATIC_MUT_MAX=39
+KERNEL_LOC_MAX=5100

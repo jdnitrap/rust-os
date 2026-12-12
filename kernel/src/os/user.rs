@@ -40,36 +40,33 @@ fn rd64(d: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b)
 }
 
-fn map_user_page(root: u64, maps: &mut Vec<UMap>, vpage: u64, writable: bool, exec: bool) -> Option<u64> {
-    // reuse a page already mapped by an earlier segment
-    if let Some(&(_, f)) = unsafe { LOAD_PAGES.iter().find(|&&(v, _)| v == vpage) } {
-        if let Some(m) = maps.iter_mut().find(|m| m.va == vpage) {
-            m.rw |= writable;
-            m.exec |= exec;
-            let fl = m.flags();
-            map_page_in(root, vpage, f, fl);
-        }
-        return Some(f);
+/// One page being assembled by the ELF loader: (virtual page, frame, writable, executable). Segments may share a page.
+type LoadPage = (u64, u64, bool, bool);
+
+fn map_user_page(root: u64, pages: &mut Vec<LoadPage>, vpage: u64, writable: bool, exec: bool) -> Option<u64> {
+    // reuse a page already mapped by an earlier segment (widen its permissions)
+    if let Some(p) = pages.iter_mut().find(|p| p.0 == vpage) {
+        p.2 |= writable;
+        p.3 |= exec;
+        map_page_in(root, vpage, p.1, user_page_flags(p.2, p.3));
+        return Some(p.1);
     }
     let f = alloc_frame()?;
     unsafe { core::ptr::write_bytes(pptr::<u8>(f), 0, 4096) };
-    let um = UMap { va: vpage, frame: f, rw: writable, exec };
-    maps.push(um);
-    if !map_page_in(root, vpage, f, um.flags()) { return None; }
-    unsafe { LOAD_PAGES.push((vpage, f)) };
+    if !map_page_in(root, vpage, f, user_page_flags(writable, exec)) { free_frame(f); return None; }
+    pages.push((vpage, f, writable, exec));
     Some(f)
 }
 
-static mut LOAD_PAGES: Vec<(u64, u64)> = Vec::new(); // only touched with IRQs off during load
-
-fn load_elf(root: u64, d: &[u8], frames: &mut Vec<UMap>) -> Result<u64, &'static str> {
+/// Map the PT_LOAD segments of `d` into `root`. On error the caller frees whatever got mapped (`free_user_frames`).
+fn load_elf(root: u64, d: &[u8]) -> Result<u64, &'static str> {
+    let mut pages: Vec<LoadPage> = Vec::new();
     if d.len() < 64 || &d[0..4] != b"\x7fELF" || d[4] != 2 || d[5] != 1 { return Err("not an ELF64 LE file"); }
     if rd16(d, 18) != 0x3e { return Err("not x86_64"); }
     let entry = rd64(d, 24);
     let phoff = rd64(d, 32) as usize;
     let phentsize = rd16(d, 54) as usize;
     let phnum = rd16(d, 56) as usize;
-    unsafe { LOAD_PAGES.clear(); }
     for i in 0..phnum {
         let ph = phoff + i * phentsize;
         if ph + 56 > d.len() { return Err("bad program header"); }
@@ -85,7 +82,7 @@ fn load_elf(root: u64, d: &[u8], frames: &mut Vec<UMap>) -> Result<u64, &'static
         let exec = flags & 1 != 0;
         let mut page = vaddr & !0xfff;
         while page < vaddr + memsz {
-            let f = map_user_page(root, frames, page, writable, exec).ok_or("out of memory")?;
+            let f = map_user_page(root, &mut pages, page, writable, exec).ok_or("out of memory")?;
             // copy the file bytes that fall on this page
             let lo = core::cmp::max(page, vaddr);
             let hi = core::cmp::min(page + 4096, vaddr + filesz as u64);
@@ -105,14 +102,11 @@ fn load_elf(root: u64, d: &[u8], frames: &mut Vec<UMap>) -> Result<u64, &'static
     Ok(entry)
 }
 
-fn setup_stack(root: u64, maps: &mut Vec<UMap>) -> bool {
+fn setup_stack(root: u64) -> bool {
     for i in 1..=STACK_PAGES {
         let f = match alloc_frame() { Some(f) => f, None => return false };
         unsafe { core::ptr::write_bytes(pptr::<u8>(f), 0, 4096) };
-        let va = STACK_TOP - i * 4096;
-        let um = UMap { va, frame: f, rw: true, exec: false };
-        maps.push(um);
-        if !map_page_in(root, va, f, um.flags()) { return false; }
+        if !map_page_in(root, STACK_TOP - i * 4096, f, user_page_flags(true, false)) { free_frame(f); return false; }
     }
     true
 }
@@ -120,31 +114,27 @@ fn setup_stack(root: u64, maps: &mut Vec<UMap>) -> bool {
 extern "C" fn user_entry() {
     unsafe {
         irq_save(); // interrupts stay off until iretq loads IF=1
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         let me = CURRENT;
         let args = alloc::boxed::Box::from_raw(tasks[me].arg as *mut ExecArgs);
         let root = match new_address_space() { Some(r) => r, None => { com1_write_string("exec: out of memory\n"); task_exit(); return; } };
         tasks[me].cr3 = root;
         write_cr3(root);
-        let mut frames: Vec<UMap> = Vec::new();
-        let entry = match load_elf(root, args.data, &mut frames) {
+        let entry = match load_elf(root, args.data) {
             Ok(e) => e,
             Err(msg) => {
                 com1_write_string("exec: ");
                 com1_write_string(msg);
                 com1_write_string("\n");
-                tasks[me].umaps = frames;
-                task_exit();
+                task_exit(); // the half-built address space is freed when the scheduler reaps this task
                 return;
             }
         };
-        if !setup_stack(root, &mut frames) {
+        if !setup_stack(root) {
             com1_write_string("exec: out of memory\n");
-            tasks[me].umaps = frames;
             task_exit();
             return;
         }
-        tasks[me].umaps = frames;
         tasks[me].cmdline = args.cmdline.clone();
         let mut args = args;
         tasks[me].fds = core::mem::take(&mut args.fds);
@@ -170,7 +160,7 @@ extern "C" fn user_entry() {
 /// Release a dead process's frames and page tables (called when the scheduler reaps it).
 pub fn user_free(t: &mut Task) {
     if t.cr3 != 0 {
-        for m in t.umaps.drain(..) { free_frame(m.frame); }
+        free_user_frames(t.cr3);
         free_address_space(t.cr3);
         t.cr3 = 0;
     }
@@ -180,16 +170,16 @@ fn user_str(ptr: u64, len: u64) -> Option<String> { user_string(ptr, len) }
 
 #[no_mangle]
 pub extern "C" fn syscall_dispatch(f: &mut TrapFrame) {
-    unsafe { (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].in_kernel = true; }
+    { cur_task().in_kernel = true; }
     let (nr, a1, a2, a3, a4, a5) = (f.rax, f.rdi, f.rsi, f.rdx, f.r8, f.r9);
     let r = syscall_inner(f, nr, a1, a2, a3, a4, a5);
     f.rax = r;
-    unsafe {
-        if (&*core::ptr::addr_of!(TASKS))[CURRENT].killed {
+    {
+        if cur_task().killed {
             task_exit(); // never returns
         }
         deliver_signals(f);
-        (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].in_kernel = false;
+        cur_task().in_kernel = false;
     }
 }
 
@@ -207,7 +197,7 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             }
         }
         2 => {
-            unsafe { (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].exit_code = a1; }
+            { cur_task().exit_code = a1; }
             task_exit();
             0
         }
@@ -230,14 +220,15 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
         7 => {
             // getarg(buf, cap) -> length of command-line argument
             if !user_check(a1, a2, true) { return ERR; }
-            let c = unsafe { (&*core::ptr::addr_of!(TASKS))[CURRENT].cmdline.clone() };
+            let c = { cur_task().cmdline.clone() };
             let n = core::cmp::min(c.len() as u64, a2) as usize;
             if copy_to_user(a1, &c.as_bytes()[..n]) { n as u64 } else { ERR }
         }
-        8 => unsafe { CURRENT as u64 },
+        8 => current() as u64,
         9 => sys_sbrk(a1),
         10 => {
             // spawn(name_ptr, name_len, arg_ptr, arg_len) -> pid
+            if proc_limit_reached() { return ERR; }
             let name = match user_str(a1, a2) { Some(n) => n, None => return ERR };
             let arg = match user_str(a3, a4) { Some(n) => n, None => return ERR };
             match fs_find(&alloc::format!("bin/{}", name)) {
@@ -266,14 +257,15 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             }
         }
         14 => {
+            if proc_limit_reached() { return ERR; }
             // spawn2(name_ptr, name_len, arg_ptr, arg_len, stdio) ; stdio = stdin_fd | stdout_fd << 16 (0xffff = inherit)
             let name = match user_str(a1, a2) { Some(n) => n, None => return ERR };
             let arg = match user_str(a3, a4) { Some(n) => n, None => return ERR };
             let d = match fs_find(&alloc::format!("bin/{}", name)) { Some(d) => d, None => return ERR };
             let inh = |want: u64, def: usize| -> Option<Fd> {
                 let idx = if want == 0xffff { def } else { want as usize };
-                let tasks = unsafe { &*core::ptr::addr_of!(TASKS) };
-                tasks[unsafe { CURRENT }].fds.get(idx).and_then(|x| x.clone())
+                let tasks = { tasks() };
+                tasks[current()].fds.get(idx).and_then(|x| x.clone())
             };
             let mut fds: Vec<Option<Fd>> = Vec::new();
             fds.push(inh(a5 & 0xffff, 0));
@@ -284,7 +276,7 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
         }
         15 => {
             // kill(pid, sig): sig 0 means SIGKILL (compat); signals to self are allowed except SIGKILL
-            let me = unsafe { CURRENT };
+            let me = current();
             let sig = if a2 == 0 { SIGKILL } else { a2 as u32 };
             if a1 == 0 || (a1 as usize == me && sig == SIGKILL) { return ERR; }
             let g = irq_save();
@@ -296,7 +288,7 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             // taskinfo(index, buf, cap) -> length of "pid name state" line; ERR past the end
             if a3 > 128 || !user_check(a2, a3, true) { return ERR; }
             let g = irq_save();
-            let tasks = unsafe { &*core::ptr::addr_of!(TASKS) };
+            let tasks = { tasks() };
             let line = tasks.get(a1 as usize).map(|t| {
                 let st = match t.state { T_READY => "run", T_SLEEP => "sleep", _ => "dead" };
                 alloc::format!("{} {} {}", a1, t.name, st)
@@ -308,20 +300,17 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             }
         }
         17 => match disk_sync() { Ok(n) => n as u64, Err(_) => ERR },
-        18 => sys_fork(f),
+        18 => { if proc_limit_reached() { return ERR; } sys_fork(f) }
         19 => sys_exec(f, a1, a2, a3, a4),
         20 => {
             // open(path_ptr, path_len, flags) -> fd
             let name = match user_str(a1, a2) { Some(n) => normalize(&cur_cwd(), &n), None => return ERR };
             let fd = match vfs_open(&name, a3) { Some(f) => f, None => return ERR };
-            let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
-            match t.fds.iter().position(|x| x.is_none()) {
-                Some(i) => { t.fds[i] = Some(fd); i as u64 }
-                None => { t.fds.push(Some(fd)); (t.fds.len() - 1) as u64 }
-            }
+            let t = { &mut cur_task() };
+            put_fd(t, fd).unwrap_or(ERR)
         }
         21 => {
-            let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
+            let t = { &mut cur_task() };
             match t.fds.get_mut(a1 as usize) {
                 Some(slot) if slot.is_some() => { let old = slot.take(); drop(old); 0 }
                 _ => ERR,
@@ -331,23 +320,18 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
         24 => {
             // pipe(fds_ptr: [u32; 2]) -> 0
             if !user_check(a1, 8, true) { return ERR; }
-            let id = pipe_new();
-            let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
-            let mut put = |fd: Fd| -> u32 {
-                match t.fds.iter().position(|x| x.is_none()) {
-                    Some(i) => { t.fds[i] = Some(fd); i as u32 }
-                    None => { t.fds.push(Some(fd)); (t.fds.len() - 1) as u32 }
-                }
-            };
-            let r = put(Fd::PipeR(id));
-            let w = put(Fd::PipeW(id));
+            let t = { &mut cur_task() };
+            if t.fds.iter().filter(|x| x.is_some()).count() + 2 > MAX_FDS { return ERR; }
+            let id = match pipe_new() { Some(i) => i, None => return ERR };
+            let r = put_fd(t, Fd::PipeR(id)).unwrap_or(ERR) as u32;
+            let w = put_fd(t, Fd::PipeW(id)).unwrap_or(ERR) as u32;
             user_write_u32(a1, r);
             user_write_u32(a1 + 4, w);
             0
         }
         58 => {
             // setcaps(mask): intersect with the current set (caps can only shrink) -> new set
-            let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
+            let t = { &mut cur_task() };
             t.caps &= a1 as u32;
             t.caps as u64
         }
@@ -361,12 +345,8 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
         51 => {
             // udp_socket(port) -> fd   (port 0 = ephemeral)
             let id = match udp_open(a1 as u16) { Some(i) => i, None => return ERR };
-            let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
-            let fd = Fd::Udp(id);
-            match t.fds.iter().position(|x| x.is_none()) {
-                Some(i) => { t.fds[i] = Some(fd); i as u64 }
-                None => { t.fds.push(Some(fd)); (t.fds.len() - 1) as u64 }
-            }
+            let t = { &mut cur_task() };
+            put_fd(t, Fd::Udp(id)).unwrap_or(ERR)
         }
         52 => {
             // sendto(fd, dst_ip(be u32), dst_port, buf, len)
@@ -426,7 +406,7 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
                 31 => vfs_rmdir(&path),
                 _ => {
                     if is_dir(&path) {
-                        unsafe { (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].cwd = path; }
+                        { cur_task().cwd = path; }
                         true
                     } else { false }
                 }
@@ -486,13 +466,13 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
 /// read(fd, buf, len) / write(fd, buf, len) through a kernel bounce buffer (never holds user references while blocking).
 fn sys_rw(is_read: bool, fdn: u64, buf: u64, len: u64) -> u64 {
     if len > 1 << 20 || !user_check(buf, len, is_read) { return ERR; }
-    let me = unsafe { CURRENT };
-    let need = unsafe { (&*core::ptr::addr_of!(TASKS))[me].fds.get(fdn as usize).and_then(|x| x.as_ref()).map_or(0, |f| fd_cap_need(f, is_read)) };
+    let me = current();
+    let need = { tasks()[me].fds.get(fdn as usize).and_then(|x| x.as_ref()).map_or(0, |f| fd_cap_need(f, is_read)) };
     if !cap_require(need, if is_read { 22 } else { 23 }) { return ERR; }
     // The Fd is moved out while blocking so the task table is not borrowed across a sleep.
     let mut fd = {
         let g = irq_save();
-        let tasks = unsafe { &mut *core::ptr::addr_of_mut!(TASKS) };
+        let tasks = { tasks() };
         let r = tasks[me].fds.get_mut(fdn as usize).and_then(|s| s.take());
         irq_restore(g);
         match r { Some(fd) => fd, None => return ERR }
@@ -515,28 +495,33 @@ fn sys_rw(is_read: bool, fdn: u64, buf: u64, len: u64) -> u64 {
         if ok || done > 0 { Some(done as usize) } else { None }
     };
     let g = irq_save();
-    let tasks = unsafe { &mut *core::ptr::addr_of_mut!(TASKS) };
+    let tasks = { tasks() };
     tasks[me].fds[fdn as usize] = Some(fd);
     irq_restore(g);
     match result { Some(n) => n as u64, None => ERR }
 }
 
+/// Undo a partly completed sbrk: unmap and free the pages mapped so far in [first, upto) (runs in the process's own address space).
+fn sbrk_rollback(first: u64, upto: u64) {
+    let mut p = first;
+    while p < upto { if let Some(fr) = unmap_page(p) { free_frame(fr); } p += 4096; }
+}
+
 fn sys_sbrk(n: u64) -> u64 {
     unsafe {
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         let t = &mut tasks[CURRENT];
         if t.brk == 0 { t.brk = USER_HEAP; }
         let old = t.brk;
         if n == 0 { return old; }
         let new = match old.checked_add(n) { Some(v) if v <= USER_HEAP + USER_HEAP_MAX => v, _ => return u64::MAX };
-        let mut page = (old + 0xfff) & !0xfff;
+        let first = (old + 0xfff) & !0xfff;
         let end = (new + 0xfff) & !0xfff;
+        let mut page = first;
         while page < end {
-            let f = match alloc_frame() { Some(f) => f, None => return u64::MAX };
+            let f = match alloc_frame() { Some(f) => f, None => { sbrk_rollback(first, page); return u64::MAX; } };
             core::ptr::write_bytes(pptr::<u8>(f), 0, 4096);
-            let um = UMap { va: page, frame: f, rw: true, exec: false };
-            t.umaps.push(um);
-            if !map_page_in(t.cr3, page, f, um.flags()) { return u64::MAX; }
+            if !map_page_in(t.cr3, page, f, user_page_flags(true, false)) { free_frame(f); sbrk_rollback(first, page); return u64::MAX; }
             page += 4096;
         }
         t.brk = new;
@@ -547,7 +532,7 @@ fn sys_sbrk(n: u64) -> u64 {
 extern "C" fn fork_child_entry() {
     unsafe {
         irq_save();
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         let me = CURRENT;
         let b = alloc::boxed::Box::from_raw(tasks[me].arg as *mut TrapFrame);
         let local = *b;
@@ -561,22 +546,20 @@ extern "C" fn fork_child_entry() {
 fn sys_fork(f: &TrapFrame) -> u64 {
     unsafe {
         let me = CURRENT;
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         if tasks[me].cr3 == 0 { return u64::MAX; }
         let root = match new_address_space() { Some(r) => r, None => return u64::MAX };
-        // copy every user page into fresh frames
-        let mut maps: Vec<UMap> = Vec::new();
-        let parent_maps: Vec<UMap> = tasks[me].umaps.clone();
+        // copy every user page into fresh frames (the page tables are the record of what the parent owns)
         let mut ok = true;
-        for m in parent_maps.iter() {
-            let nf = match alloc_frame() { Some(x) => x, None => { ok = false; break; } };
-            core::ptr::copy_nonoverlapping(pptr::<u8>(m.frame) as *const u8, pptr::<u8>(nf), 4096);
-            let um = UMap { va: m.va, frame: nf, rw: m.rw, exec: m.exec };
-            maps.push(um);
-            if !map_page_in(root, m.va, nf, um.flags()) { ok = false; break; }
-        }
+        for_each_user_page(tasks[me].cr3, |va, frame, pte| {
+            if !ok { return; }
+            let nf = match alloc_frame() { Some(x) => x, None => { ok = false; return; } };
+            core::ptr::copy_nonoverlapping(pptr::<u8>(frame) as *const u8, pptr::<u8>(nf), 4096);
+            let (rw, exec) = (pte & 2 != 0, pte & F_NX == 0);
+            if !map_page_in(root, va, nf, user_page_flags(rw, exec)) { free_frame(nf); ok = false; }
+        });
         if !ok {
-            for m in maps.drain(..) { free_frame(m.frame); }
+            free_user_frames(root);
             free_address_space(root);
             return u64::MAX;
         }
@@ -585,13 +568,11 @@ fn sys_fork(f: &TrapFrame) -> u64 {
         let arg = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(cf)) as u64;
         let name = tasks[me].name;
         let pid = spawn_arg(name, fork_child_entry, arg);
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
         let fds: Vec<Option<Fd>> = tasks[me].fds.iter().map(|x| x.clone()).collect();
         let (brk, cwd, cmd, handlers, restorer) = (tasks[me].brk, tasks[me].cwd.clone(), tasks[me].cmdline.clone(), tasks[me].handlers, tasks[me].restorer);
         let pcaps = tasks[me].caps;
         let c = &mut tasks[pid];
         c.cr3 = root;
-        c.umaps = maps;
         c.fds = fds;
         c.brk = brk;
         c.cwd = cwd;
@@ -611,22 +592,19 @@ fn sys_exec(f: &mut TrapFrame, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
     let path = alloc::format!("bin/{}", name);
     let data = match fs_find(&path) { Some(d) => d, None => return u64::MAX };
     unsafe {
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        let tasks = tasks();
         let me = CURRENT;
         let root = match new_address_space() { Some(r) => r, None => return u64::MAX };
-        let mut maps: Vec<UMap> = Vec::new();
-        let entry = match load_elf(root, data, &mut maps) {
-            Ok(e) if setup_stack(root, &mut maps) => e,
+        let entry = match load_elf(root, data) {
+            Ok(e) if setup_stack(root) => e,
             _ => {
-                for m in maps.drain(..) { free_frame(m.frame); }
+                free_user_frames(root);
                 free_address_space(root);
                 return u64::MAX;
             }
         };
         let old_root = tasks[me].cr3;
-        let old_maps = core::mem::take(&mut tasks[me].umaps);
         tasks[me].cr3 = root;
-        tasks[me].umaps = maps;
         tasks[me].brk = 0;
         tasks[me].handlers = [0; 32];
         tasks[me].restorer = 0;
@@ -634,7 +612,7 @@ fn sys_exec(f: &mut TrapFrame, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
         tasks[me].name = intern(&name);   // audit logs and ps show the program now running
         tasks[me].denied_logged = 0;
         write_cr3(root);
-        for m in old_maps { free_frame(m.frame); }
+        free_user_frames(old_root);
         free_address_space(old_root);
         *f = TrapFrame::default();
         f.rip = entry;
@@ -647,21 +625,33 @@ fn sys_exec(f: &mut TrapFrame, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
 }
 
 fn sock_id(fd: u64) -> Option<usize> {
-    let t = unsafe { &(&*core::ptr::addr_of!(TASKS))[CURRENT] };
+    let t = { &cur_task() };
     match t.fds.get(fd as usize) { Some(Some(Fd::Udp(id))) => Some(*id), _ => None }
 }
 
-fn install_fd(fd: Fd) -> u64 {
-    let t = unsafe { &mut (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT] };
+/// Per-process descriptor limit and process limit: abuse gets a clear error (EAGAIN/EMFILE-like `ERR`), never a kernel panic.
+pub const MAX_FDS: usize = 64;
+pub const MAX_PROCS: usize = 64;
+
+/// Install `fd` in the lowest free slot. If the table is full the descriptor is dropped (releasing its pipe/socket) and None is returned.
+fn put_fd(t: &mut Task, fd: Fd) -> Option<u64> {
     match t.fds.iter().position(|x| x.is_none()) {
-        Some(i) => { t.fds[i] = Some(fd); i as u64 }
-        None => { t.fds.push(Some(fd)); (t.fds.len() - 1) as u64 }
+        Some(i) => { t.fds[i] = Some(fd); Some(i as u64) }
+        None if t.fds.len() < MAX_FDS => { t.fds.push(Some(fd)); Some((t.fds.len() - 1) as u64) }
+        None => None,
     }
 }
 
+fn install_fd(fd: Fd) -> u64 {
+    let t = { &mut cur_task() };
+    put_fd(t, fd).unwrap_or(ERR)
+}
+
+fn proc_limit_reached() -> bool { live_user_procs() >= MAX_PROCS }
+
 fn sock_tcp_id(fd: u64) -> Option<usize> {
-    let t = unsafe { &(&*core::ptr::addr_of!(TASKS))[CURRENT] };
+    let t = { &cur_task() };
     match t.fds.get(fd as usize) { Some(Some(Fd::Tcp(id))) => Some(*id), _ => None }
 }
 
-pub fn cur_caps() -> u32 { unsafe { (&*core::ptr::addr_of!(TASKS))[CURRENT].caps } }
+pub fn cur_caps() -> u32 { cur_task().caps }

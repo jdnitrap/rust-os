@@ -190,6 +190,7 @@ pub fn ping(dst: [u8; 4], timeout: u64) -> Option<u64> {
 pub fn udp_open(port: u16) -> Option<usize> {
     let f = irq_save();
     let udp = udp_table();
+    if udp.iter().filter(|x| x.is_some()).count() >= 64 { irq_restore(f); return None; }
     let port = if port != 0 { port } else {
         let n = NEXT_EPHEMERAL.load(core::sync::atomic::Ordering::Relaxed);
         let n = if n >= 65000 { 49152 } else { n + 1 };
@@ -399,6 +400,7 @@ pub extern "C" fn net_thread() {
     if !nic_present() { return; }
     if dhcp_run() {
         let n = net();
+        event(EV_NET_UP, ip_to_u32(n.ip) as u64, 0);
         kprintln!("[NET] DHCP bound: ip={}.{}.{}.{} gw={}.{}.{}.{} dns={}.{}.{}.{}", n.ip[0], n.ip[1], n.ip[2], n.ip[3], n.gw[0], n.gw[1], n.gw[2], n.gw[3], n.dns[0], n.dns[1], n.dns[2], n.dns[3]);
     } else {
         kprintln!("[NET] DHCP failed (no lease)");

@@ -1,6 +1,6 @@
 # RustOS validation matrix (M0–M7) — evidence vs. claims
 
-Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 111 checks in `tools/test.sh`, all passing — see gate result #4 below) plus
+Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 152 checks in `tools/test.sh`, all passing — see gate result #8 below) plus
 manual QEMU-monitor checks. "Proof" names the test scenario in `tools/test.sh`; logs are `/tmp/rustos-test-<name>.log`.
 Legend: ✅ validated by a test · 🟡 works but weaker than the original wording · ❌ not implemented / claim was wrong.
 
@@ -41,7 +41,7 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 |---|---|---|
 | Parse bootloader memory map | ✅ | `boot` ([MM] usable KiB=261631), `mem` regions |
 | Frame allocator | 🟡 | `mm` (500 frames: aligned, distinct, intact, counts restored, reuse). **Top-down pool over every usable RAM range + free list** (not buddy). Since firm-ground C1 it is *not* limited to 1 GiB: `bigmem2048`/`bigmem5120` allocate and verify frames at 0x7ff… and 0x17ff… |
-| Page tables / paging | ✅ | per-process address spaces, 4 KiB map/unmap/split (`multi`, `isolation`, `userproofs`); kernel stays on a 1 GiB identity map (no higher-half) |
+| Page tables / paging | ✅ | per-process address spaces, 4 KiB map/unmap/split (`multi`, `isolation`, `userproofs`); **true higher-half kernel**: image linked at `0xFFFFFFFF80000000`+phys, heap and every frame reached through a no-execute direct map of all RAM at `0xFFFF800000000000`+phys, boot identity map removed, user address spaces contain no low kernel memory (`highhalf`, `bigmem*`, `wx`) |
 | Heap allocator | ✅ | `mm` (3000 random alloc/free ops, integrity + full coalescing back to original free size); `vec` |
 | double-free detection | 🟡 (now) | `dfheap`/`dfframe`: freeing a block that is already free (or outside the heap) panics with a clear message; frame allocator rejects double/never-allocated frames. Cannot detect freeing a block that has since been *re-allocated* (would need an allocation map) |
 | Kernel stack guards | ✅ (now) | `kguard` |
@@ -139,6 +139,31 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | compat profile | ✅ | `sec`: generation 2 (compat) pings by default |
 | Not yet | ❌ | per-path caps, device caps, per-program syscall allow-lists, users/auth, binary-compat shim |
 
+## Audit gate result #8 — after the true higher-half kernel (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate8-full.log` (audit table: `docs/obsidian/audit-gate8-audit.log`).
+
+**Summary: 152 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** New since gate #7: `highhalf`, `highhalf-no-hole`; the isolation check now expects `err=0x4` for a user read of low memory (nothing is mapped there any more; it used to be `0x5`, a supervisor-only mapping). The 2 GiB / 5 GiB big-RAM scenarios pass on the new layout.
+- `audit`: TOTAL            5049      184          38        47 / AUDIT OK (budgets: unsafe<=190 static_mut<=39 loc<=5100)
+
+## Audit gate result #7 — after multi-FS (FAT mounts) and the `unsafe` reduction (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate7-full.log` (audit table: `docs/obsidian/audit-gate7-audit.log`).
+
+**Summary: 150 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** New since gate #6: the 20 `fat:*` checks (FAT12/16/32, VFAT, nested dirs, 300 KB checksum vs host, read-only mount, cyclic chain, non-FAT disk).
+- `audit`: TOTAL            4998      181          38        46 / AUDIT OK (budgets: unsafe<=190 static_mut<=39 loc<=5100) (`unsafe` 213 → 181 by routing ~47 task-table dereferences through one accessor; budget ratcheted to 190)
+
+## Audit gate result #6 — after flight recorder, persistent log, SYSCALL entry, user-space init, ABI check (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate6-full.log` (audit table: `docs/obsidian/audit-gate6-audit.log`).
+
+**Summary: 130 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** New since gate #5: `events`, `klog1/2`, `klogcrash1/2`, `syscall`, `initloop`, `abi`, the cap-deny recorder check in `sec`, and the user-space init checks in `daily`.
+- `audit`: TOTAL            4724      207          35        46 / AUDIT OK (budgets: unsafe<=212 static_mut<=38 loc<=4850)
+
+## Audit gate result #5 — after crash-consistency, OOM honesty, frame bitmap (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate5-full.log` (audit table: `docs/obsidian/audit-gate5-audit.log`).
+
+**Summary: 121 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** New since gate #4: `crash1/2/3`, `crash-atomic`, `crashauto1/2`, `oom`, `oom-recovered`, `oom-no-panic`, `oom-refused`.
+- `audit`: TOTAL            4582      203          35        43 / AUDIT OK (budgets: unsafe<=206 static_mut<=38 loc<=4700)
+- Bugs found *by the new tests* and fixed in this stage: (1) the kernel heap was exhausted by a per-page process record (`umaps`, ~24 B per 4 KiB page) → a memory hog panicked the kernel; user memory is now derived from the page tables instead; (2) the double-free check walked the whole free list on every `free_frame` (O(n²), hung when ~100k frames were freed) → replaced by an O(1) allocation bitmap that also catches free-of-never-allocated frames.
+
 ## Audit gate result #4 — after firm-ground C1 (direct map, big RAM, kernel W^X) (full `tools/test.sh`, fresh build, unfiltered log)
 Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate4-full.log` (audit table: `docs/obsidian/audit-gate4-audit.log`).
 
@@ -200,15 +225,50 @@ Scenarios: boot; kernel; fs; sched; isolation; multi; usersh; redirect; pipes; k
 | every frame access goes through one seam (`p2v`/`pptr`) | ✅ | `physmem.rs`; paging, user, virtio, net and shell code converted; no code assumes identity-mapped frames |
 | kernel W^X (text r-x, rodata r--, rest rw- never executable) + CR0.WP | ✅ | `wx`: write to text and rodata → `#PF err=0x3`; execute from heap and from a kernel stack → `#PF err=0x11`; only the offending thread dies |
 | huge-page split keeps NX | ✅ (bug found) | the old split dropped NX, which would have re-opened execute on heap/direct-map pages after a guard-page split |
-| Still soft | 🟡 | kernel image/heap are still linked low (identity-mapped) — not a true higher-half kernel; every user address space still maps the low identity region (supervisor-only, now non-executable except text); no KASLR; direct map capped at 256 GiB; low 1 MiB is mapped RW/NX |
+| True higher-half kernel link; user address spaces without low kernel memory | ✅ | `highhalf`: kernel code/stack at `0xffffffff80…`, heap in the direct map; a kernel read through the old identity address `0x100000` faults not-present (`err=0`); user reads of low / kernel-image / direct-map memory fault with `err=4` / `5` / `5` — nothing of the kernel is readable from ring 3. A linker bug found on the way: an orphan `.got` landed at a low address and wrapped around on a `call *slot(%rip)` once the identity map was gone — now placed in the high half |
+| Open deepen items (being closed) | 🔧 | no KASLR; direct map capped at 256 GiB; the low 1 MiB is mapped through the direct map RW/NX; the kernel image still sits at a fixed physical address (1 MiB) |
 
-## Open items inside M0–M7 (not claimed done)
-1. Double-free of a *re-allocated* block is undetected (M3).
-2. No locks beyond IRQ-disable; correct only on one CPU (M4/M5).
-3. FAT16/ext2, seek, file permissions, mounts (M7); the filesystem is a tmpfs overlay on the tar initrd, snapshotted to the virtio disk.
-4. Kernel runs on a 1 GiB identity map (no higher-half, RAM > 1 GiB unused) (M3).
-5. `sysret` fast path and a real init process (M6); process groups / job control (only Ctrl-C → SIGINT to all non-shell processes).
-6. `xtask` unverified (M0).
+## Firm ground: crash consistency, limits, ABI — done and green
+| claim | status | proof |
+|---|---|---|
+| snapshot store is atomic: A/B payload slots + sequence-numbered commit record written last | ✅ | `crash1/2/3`, `crash-atomic`: a power cut before the commit left the previous snapshot (`v1`) intact; a cut after it kept the new one (`v3`); `corrupt` (both slots damaged → clean error, no crash). Assumes a 512-byte sector write is atomic |
+| crash window ≈ 0.25 s (+ one sync), no longer 5 s | ✅ | `crashauto1/2`: file written, QEMU killed with no sync/poweroff → present after reboot |
+| OOM / limits: 64 live processes, 64 fds each, 256 pipes, 128 TCP and 64 UDP sockets, heap sized from RAM (1/64, 4–256 MiB) | ✅ | `oom*`: fork bomb stops at 62 children with clean refusals and recovers; memory hog on a 256 MiB guest gets 15 of 24 requests granted and 9 refused; all frames returned; kernel never panics |
+| O(1) frame double-free / never-allocated detection (allocation bitmap) | ✅ | `dfframe`, `oom` (100k frames freed instantly) |
+| user memory accounting needs no heap (derived from page tables) | ✅ | `oom`, `fork`, `forkleak`, `userproofs` |
+| ABI documented and checked against the kernel | ✅ | `docs/ABI.md` (48 syscalls: cap, status stable/legacy/debug); `abi` check fails on any drift |
+| Not claimed | ❌ | errno-style error codes (ABI v2); sector-write atomicity on real hardware |
+
+## Firm ground: observability, entry path, init — done and green
+| claim | status | proof |
+|---|---|---|
+| flight recorder: last 128 structured events (spawn, exit, fault, cap-deny, signal, sync, net-up, power), lock-free, dumped on panic | ✅ | `events`, `panic` (`-- last N events`), `sec` (a denied syscall appears as `cap-deny`) |
+| persistent kernel log `/state/klog` (last 32 KiB, boot markers, flushed every ~5 s and at poweroff) | ✅ | `klog1/2` (clean poweroff), `klogcrash1/2` (killed with no poweroff). Limit: an abrupt kill can lose up to ~5 s of log tail |
+| fast `SYSCALL` entry (EFER.SCE, STAR/LSTAR/SFMASK); the user library uses it for everything; `int 0x80` still works | ✅ | `syscall` (both paths agree, 2000 mixed round trips under preemption, bogus user rsp is harmless) and the whole suite now runs through it. Exit is always `iretq` by design (fork/exec/sigreturn rewrite the frame); `sysretq` is not used |
+| user-space init (`/bin/init`) supervises the login shell: respawn, report status, give up on a crash loop and hand over to the kernel shell | ✅ | `daily` (`[init] starting sh`, respawn after `exit`), `initloop` |
+| Not claimed | ❌ | `sysretq` fast exit; per-CPU `swapgs` stack switch (single-CPU global today — see SMP inventory); init reaping re-parented orphans (the kernel has no re-parenting yet) |
+
+## Firm ground: multi-FS mounts — done and green (QEMU)
+| claim | status | proof |
+|---|---|---|
+| block layer drives up to 4 virtio disks (disk 0 = system/persistence, others = data) | ✅ | `fat:*` boots two disks; `[BLK] virtio-blk 1 (data disk)` |
+| read-only FAT12 / FAT16 / FAT32 driver (VFAT long names incl. spaces, case-insensitive paths, nested dirs, multi-cluster files) | ✅ | `fat:FAT12/16/32 …` — images built by `mkfs.fat` + `mtools` (independent of this code); a 300,000-byte file's FNV checksum matches the host's on all three |
+| mount table in the VFS (`/mnt/data` appears under `/mnt`; `ls`, `cat`, `cp`, `cksum` work through the normal syscalls and fds) | ✅ | `fat:*`, `mounts` command |
+| mounted volumes are read-only | ✅ | `fat:… the mount is read-only (create refused)` |
+| hostile/corrupt volumes cannot hang or crash the kernel | ✅ | `fat:cyclic FAT chain` (loop guard), `fat:non-FAT second disk` |
+| Not claimed | ❌ | writable second filesystems, a runtime `mount`/`umount` syscall, partition tables (whole-disk volumes only), non-ASCII long names, ext2 |
+
+## Open deepen items (being closed — tracked in docs/FIRM-GROUND.md; nothing here is parked)
+Firm and green: everything above in this document. The list below is foundation work I am actively closing, in this order; none of it is claimed done.
+1. ~~Crash-consistent persistence~~ — **done, see the table above.**
+2. **SMP-safe kernel state** (M4/M5): today correctness relies on one CPU + IRQ-disable. Staging: inventory every global (`docs/SMP-INVENTORY.md`), then locks / per-CPU data, then an `-smp 2` soak. *Status: inventory written; locking not started.*
+3. ~~True higher-half kernel link + user address-space cleanup~~ — **done (`highhalf`)**; left under M3: KASLR, raising the 256 GiB direct-map cap.
+4. ~~Mounts / multi-FS VFS~~ — **done for read-only FAT (see above)**; remaining under M7: writable second filesystem, runtime mount syscall, seek, file permissions.
+5. ~~`syscall` entry and a real init~~ — **done (see above)**; remaining under M6: orphan re-parenting, process groups / job control.
+6. ~~OOM / limit honesty~~ — **done, see the table above.**
+7. **Double-free of a *re-allocated* block** is undetected (M3) — needs an allocation map.
+8. ~~Persistent log + flight-recorder-lite, ABI hygiene~~ — **done (see above)**.
+9. `xtask` unverified (M0).
 
 ## Bugs found by this review (all fixed)
 - Lone sleeping thread never woke (wake pass skipped when only one task).

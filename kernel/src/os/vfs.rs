@@ -29,6 +29,8 @@ pub enum Fd {
     PipeW(usize),
     Udp(usize),
     Tcp(usize),
+    /// Read-only file from a mounted volume, read into memory at open (shared between dup'd descriptors).
+    Blob { data: alloc::sync::Arc<Vec<u8>>, off: usize },
 }
 
 impl Clone for Fd {
@@ -40,6 +42,7 @@ impl Clone for Fd {
             Fd::PipeW(id) => { pipe_adj(*id, 0, 1); Fd::PipeW(*id) }
             Fd::Udp(id) => { udp_ref(*id, 1); Fd::Udp(*id) }
             Fd::Tcp(id) => { tcp_ref(*id); Fd::Tcp(*id) }
+            Fd::Blob { data, off } => Fd::Blob { data: data.clone(), off: *off },
         }
     }
 }
@@ -70,10 +73,11 @@ fn pipe_adj(id: usize, dr: isize, dw: isize) {
 }
 
 /// New pipe with one reader and one writer reference.
-pub fn pipe_new() -> usize {
+pub fn pipe_new() -> Option<usize> {
     let f = irq_save();
     let id = unsafe {
         let pipes = &mut *core::ptr::addr_of_mut!(PIPES);
+        if pipes.iter().filter(|x| x.is_some()).count() >= 256 { irq_restore(f); return None; }
         let p = Pipe { buf: VecDeque::new(), readers: 1, writers: 1 };
         match pipes.iter().position(|x| x.is_none()) {
             Some(i) => { pipes[i] = Some(p); i }
@@ -81,10 +85,11 @@ pub fn pipe_new() -> usize {
         }
     };
     irq_restore(f);
-    id
+    Some(id)
 }
 
 pub fn vfs_read_all(name: &str) -> Option<Vec<u8>> {
+    if let Some(rel) = mount_rel(name) { return fat_read_path(rel); }
     unsafe {
         if let Some(v) = (&*core::ptr::addr_of!(TMPFS)).get(name) { return Some(v.clone()); }
     }
@@ -92,6 +97,7 @@ pub fn vfs_read_all(name: &str) -> Option<Vec<u8>> {
 }
 
 pub fn vfs_exists(name: &str) -> bool {
+    if let Some(rel) = mount_rel(name) { return fat_stat(rel).map_or(false, |e| !e.is_dir); }
     unsafe { (&*core::ptr::addr_of!(TMPFS)).contains_key(name) || fs_find(name).is_some() }
 }
 
@@ -118,6 +124,13 @@ pub fn vfs_unlink(name: &str) -> bool {
 pub fn vfs_open(name: &str, flags: u64) -> Option<Fd> {
     if name.is_empty() || name.len() > 64 || is_dir(name) { return None; }
     if flags != 0 && (!writable_path(name) || !is_dir(parent_of(name))) { return None; } // RO system, writable /home /state /tmp
+    if let Some(rel) = mount_rel(name) {
+        // mounted volumes are read-only (writable_path() already refused flags != 0 above)
+        let e = fat_stat(rel)?;
+        if e.is_dir { return None; }
+        let data = fat_read_path(rel)?;
+        return Some(Fd::Blob { data: alloc::sync::Arc::new(data), off: 0 });
+    }
     if flags != 0 { mark_dirty(); }
     let f = irq_save();
     let r = unsafe {
@@ -195,6 +208,12 @@ pub fn fd_read(fd: &mut Fd, buf: &mut [u8]) -> Option<usize> {
             sleep_ticks(1);
         },
         Fd::Tcp(id) => tcp_read(*id, buf),
+        Fd::Blob { data, off } => {
+            let n = core::cmp::min(buf.len(), data.len().saturating_sub(*off));
+            buf[..n].copy_from_slice(&data[*off..*off + n]);
+            *off += n;
+            Some(n)
+        }
         Fd::PipeW(_) | Fd::Udp(_) => None,
     }
 }
@@ -250,15 +269,15 @@ pub fn fd_write(fd: &mut Fd, data: &[u8]) -> Option<usize> {
             Some(sent)
         }
         Fd::Tcp(id) => tcp_write(*id, data),
-        Fd::PipeR(_) | Fd::Udp(_) => None,
+        Fd::PipeR(_) | Fd::Udp(_) | Fd::Blob { .. } => None,
     }
 }
 
 /// Drop all fds of task `idx` (closes pipe ends so readers see EOF).
 pub fn close_all_fds(idx: usize) {
     let f = irq_save();
-    let taken = unsafe {
-        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+    let taken = {
+        let tasks = tasks();
         core::mem::take(&mut tasks[idx].fds)
     };
     irq_restore(f);
@@ -269,9 +288,18 @@ pub fn default_fds() -> Vec<Option<Fd>> {
     alloc::vec![Some(Fd::Console), Some(Fd::Console), Some(Fd::Console)]
 }
 
-// ---- persistence: tmpfs snapshot stored on the virtio-blk disk ----
-// sector 0: "RUSTFS01" | payload_len u32 | nfiles u32 | checksum u32 ; payload from sector 1:
-// repeated { name_len u16, name, data_len u32, data }
+// ---- persistence: crash-consistent snapshot store on the virtio-blk disk ----
+// Two slots (A/B). sector 0 = commit record A, sector 1 = commit record B; payload A at sector 2.., payload B at 2+R..,
+// R = (sectors-2)/2.  A sync writes the *inactive* slot's payload, then its commit record last:
+//   commit record = "RUSTFS02" | seq u64 | payload_len u32 | nfiles u32 | checksum u32 (28 bytes, one sector).
+// A power cut before the commit record leaves the previous snapshot untouched; load picks the valid record with the
+// highest sequence number whose payload checksum matches. (Assumes a 512-byte sector write is atomic.)
+// payload = repeated { name_len u16, name, data_len u32, data }   (data_len == u32::MAX marks a directory)
+
+use core::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+static CUR_SLOT: AtomicU8 = AtomicU8::new(255); // slot holding the newest committed snapshot (255 = none yet)
+static CUR_SEQ: AtomicU64 = AtomicU64::new(0);
+pub static SYNC_COUNT: AtomicU64 = AtomicU64::new(0);
 
 fn csum(b: &[u8]) -> u32 {
     let mut a: u32 = 1;
@@ -280,9 +308,10 @@ fn csum(b: &[u8]) -> u32 {
     (s << 16) | a
 }
 
-/// Write all tmpfs files to disk. Returns number of files saved.
-pub fn disk_sync() -> Result<usize, &'static str> {
-    if !blk_present() { return Err("no block device"); }
+fn slot_base(slot: u8) -> u64 { 2 + slot as u64 * ((blk_sectors() - 2) / 2) }
+fn slot_capacity_sectors() -> u64 { (blk_sectors() - 2) / 2 }
+
+fn serialize_fs() -> (Vec<u8>, u32) {
     let mut payload: Vec<u8> = Vec::new();
     let mut n = 0u32;
     let f = irq_save();
@@ -295,53 +324,101 @@ pub fn disk_sync() -> Result<usize, &'static str> {
             payload.extend_from_slice(data);
             n += 1;
         }
-    }
-    unsafe {
         for d in (&*core::ptr::addr_of!(DIRS)).iter() {
             if !persisted_path(d) || DEFAULT_DIRS.contains(&d.as_str()) { continue; }
             payload.extend_from_slice(&(d.len() as u16).to_le_bytes());
             payload.extend_from_slice(d.as_bytes());
-            payload.extend_from_slice(&u32::MAX.to_le_bytes()); // marker: directory
+            payload.extend_from_slice(&u32::MAX.to_le_bytes());
             n += 1;
         }
     }
     irq_restore(f);
-    let sectors_needed = 1 + (payload.len() as u64 + 511) / 512;
-    if sectors_needed > blk_sectors() { return Err("disk too small"); }
+    (payload, n)
+}
+
+/// Write all persisted files to the inactive slot, then commit. Returns the number of files saved.
+pub fn disk_sync() -> Result<usize, &'static str> { disk_sync_ex(None) }
+
+/// As `disk_sync`; with `stop_after = Some(n)` it "loses power" after writing at most `n` payload sectors and *always* before the
+/// commit record (even if the whole payload was written) — test hook for crash-consistency proofs.
+pub fn disk_sync_ex(stop_after: Option<usize>) -> Result<usize, &'static str> {
+    if !blk_present() { return Err("no block device"); }
+    FS_DIRTY.store(false, Ordering::Relaxed); // changes made *during* the sync set it again
+    let (payload, n) = serialize_fs();
+    let sectors = (payload.len() as u64 + 511) / 512;
+    if sectors > slot_capacity_sectors() { FS_DIRTY.store(true, Ordering::Relaxed); return Err("disk too small"); }
+    let cur = CUR_SLOT.load(Ordering::Relaxed);
+    let target: u8 = if cur == 0 { 1 } else { 0 };
+    let base = slot_base(target);
     for (i, chunk) in payload.chunks(512).enumerate() {
+        if let Some(limit) = stop_after { if i >= limit { return Err("simulated power loss before commit"); } }
         let mut sec = [0u8; 512];
         sec[..chunk.len()].copy_from_slice(chunk);
-        if !blk_write(1 + i as u64, &sec) { return Err("disk write failed"); }
+        if !blk_write(base + i as u64, &sec) { FS_DIRTY.store(true, Ordering::Relaxed); return Err("disk write failed"); }
     }
+    if stop_after.is_some() { return Err("simulated power loss before commit"); }
+    let seq = CUR_SEQ.load(Ordering::Relaxed) + 1;
     let mut hdr = [0u8; 512];
-    hdr[0..8].copy_from_slice(b"RUSTFS01");
-    hdr[8..12].copy_from_slice(&(payload.len() as u32).to_le_bytes());
-    hdr[12..16].copy_from_slice(&n.to_le_bytes());
-    hdr[16..20].copy_from_slice(&csum(&payload).to_le_bytes());
-    if !blk_write(0, &hdr) { return Err("disk write failed"); }
+    hdr[0..8].copy_from_slice(b"RUSTFS02");
+    hdr[8..16].copy_from_slice(&seq.to_le_bytes());
+    hdr[16..20].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    hdr[20..24].copy_from_slice(&n.to_le_bytes());
+    hdr[24..28].copy_from_slice(&csum(&payload).to_le_bytes());
+    if !blk_write(target as u64, &hdr) { FS_DIRTY.store(true, Ordering::Relaxed); return Err("disk write failed"); }
+    CUR_SLOT.store(target, Ordering::Relaxed);
+    CUR_SEQ.store(seq, Ordering::Relaxed);
+    SYNC_COUNT.fetch_add(1, Ordering::Relaxed);
+    event(EV_SYNC_OK, seq, n as u64);
     Ok(n as usize)
 }
 
-/// Load the snapshot (if any) into tmpfs. Ok(0) = empty/unformatted disk.
-pub fn disk_load() -> Result<usize, &'static str> {
-    if !blk_present() { return Err("no block device"); }
-    let mut hdr = [0u8; 512];
-    if !blk_read(0, &mut hdr) { return Err("disk read failed"); }
-    if &hdr[0..8] != b"RUSTFS01" { return Ok(0); }
-    let len = u32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
-    let nfiles = u32::from_le_bytes([hdr[12], hdr[13], hdr[14], hdr[15]]) as usize;
-    let want = u32::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19]]);
-    if len > 8 << 20 || 1 + (len as u64 + 511) / 512 > blk_sectors() { return Err("corrupt header"); }
+fn read_payload(slot: u8, len: usize) -> Result<Vec<u8>, &'static str> {
+    let base = slot_base(slot);
     let mut payload: Vec<u8> = Vec::with_capacity(len + 512);
     let mut sec = [0u8; 512];
     let mut i = 0u64;
     while payload.len() < len {
-        if !blk_read(1 + i, &mut sec) { return Err("disk read failed"); }
+        if !blk_read(base + i, &mut sec) { return Err("disk read failed"); }
         payload.extend_from_slice(&sec);
         i += 1;
     }
     payload.truncate(len);
-    if csum(&payload) != want { return Err("checksum mismatch"); }
+    Ok(payload)
+}
+
+/// Load the newest valid snapshot into tmpfs. Ok(0) = empty/unformatted disk.
+pub fn disk_load() -> Result<usize, &'static str> {
+    if !blk_present() { return Err("no block device"); }
+    if blk_sectors() < 8 { return Err("disk too small"); }
+    // candidate commit records
+    let mut cands: [(u64, u8, usize, usize, u32); 2] = [(0, 0, 0, 0, 0); 2];
+    let mut nc = 0;
+    let mut saw_magic = false;
+    for slot in 0..2u8 {
+        let mut hdr = [0u8; 512];
+        if !blk_read(slot as u64, &mut hdr) { return Err("disk read failed"); }
+        if &hdr[0..8] != b"RUSTFS02" { continue; }
+        saw_magic = true;
+        let seq = u64::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15]]);
+        let len = u32::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19]]) as usize;
+        let nfiles = u32::from_le_bytes([hdr[20], hdr[21], hdr[22], hdr[23]]) as usize;
+        let want = u32::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27]]);
+        if (len as u64 + 511) / 512 > slot_capacity_sectors() { continue; }
+        cands[nc] = (seq, slot, len, nfiles, want); nc += 1;
+    }
+    if !saw_magic { return Ok(0); }
+    cands[..nc].sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    for &(seq, slot, len, nfiles, want) in &cands[..nc] {
+        let payload = read_payload(slot, len)?;
+        if csum(&payload) != want { continue; } // torn/corrupt: fall back to the older snapshot
+        CUR_SLOT.store(slot, Ordering::Relaxed);
+        CUR_SEQ.store(seq, Ordering::Relaxed);
+        return Ok(apply_payload(&payload, nfiles));
+    }
+    Err("checksum mismatch")
+}
+
+fn apply_payload(payload: &[u8], nfiles: usize) -> usize {
     let mut off = 0;
     let mut loaded = 0;
     let f = irq_save();
@@ -365,7 +442,7 @@ pub fn disk_load() -> Result<usize, &'static str> {
         loaded += 1;
     }
     irq_restore(f);
-    Ok(loaded)
+    loaded
 }
 
 // ---- paths and directories ----
@@ -390,6 +467,8 @@ fn parent_of(p: &str) -> &str {
 
 pub fn is_dir(p: &str) -> bool {
     if p.is_empty() { return true; }
+    if p == "mnt" && fat_mounted() { return true; }
+    if let Some(rel) = mount_rel(p) { return fat_stat(rel).map_or(false, |e| e.is_dir); }
     if unsafe { (&*core::ptr::addr_of!(DIRS)).contains(p) } { return true; }
     let prefix = alloc::format!("{}/", p);
     vfs_list().iter().any(|(n, _)| n.starts_with(&prefix))
@@ -400,6 +479,12 @@ pub fn is_file(p: &str) -> bool { !p.is_empty() && vfs_exists(p) }
 
 /// Immediate children of directory `p`: (name, is_dir, size), sorted by name.
 pub fn list_dir(p: &str) -> Vec<(String, bool, usize)> {
+    if p == "mnt" && fat_mounted() { return alloc::vec![(String::from("data"), true, 0)]; }
+    if let Some(rel) = mount_rel(p) {
+        let mut v = fat_list_dir(rel).unwrap_or_default();
+        v.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+        return v;
+    }
     let prefix = if p.is_empty() { String::new() } else { alloc::format!("{}/", p) };
     let mut m: BTreeMap<String, (bool, usize)> = BTreeMap::new();
     for (n, sz) in vfs_list() {
@@ -420,6 +505,7 @@ pub fn list_dir(p: &str) -> Vec<(String, bool, usize)> {
             }
         }
     }
+    if p.is_empty() && fat_mounted() { m.insert(String::from("mnt"), (true, 0)); }
     m.into_iter().map(|(k, (d, s))| (k, d, s)).collect()
 }
 

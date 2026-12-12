@@ -26,7 +26,7 @@ tools/gen-iso.sh >/dev/null || { bad iso "grub-mkrescue"; exit 1; }
 
 # ---- cold boot straight into the shell (no kernel-shell hand-holding); generation 2 is the default
 out=$(boot "cat /etc/hostname;;echo first session > /home/note;;mkdir /home/proj;;echo code > /home/proj/main;;ping 10.0.2.2;;status;;sync;;poweroff" 6 1.2)
-echo "$out" | grep -q "\[INIT\] starting /bin/sh (caps net,fs,spawn,signal)" || echo "$out" | grep -q "\[INIT\] starting /bin/sh (caps fs,spawn,signal,net,power)" || echo "$out" | grep -q "\[INIT\] starting /bin/sh" && ok "boots straight into the login shell (init)" || bad init "$(echo "$out" | grep -E 'INIT|READY')"
+echo "$out" | grep -q "\[INIT\] starting /bin/init" && echo "$out" | grep -q "\[init\] starting sh" && ok "boots straight into the login shell through the user-space init" || bad init "$(echo "$out" | grep -iE 'INIT|READY')"
 echo "$out" | grep -q "^two" && ok "generation 2 is the default (hostname two)" || bad gen2 "$(echo "$out" | head -20)"
 echo "$out" | grep -q "welcome to two" && ok "motd from the configuration is shown at login" || bad motd "no motd"
 echo "$out" | grep -q "4/4 replies" && ok "init.caps granted net: ping works in strict" || bad net "no replies"
@@ -45,5 +45,5 @@ echo "$out" | grep -qE "^[0-9]+  echo first session > /home/note" && ok "shell h
 $RB rollback 2 >/dev/null; tools/gen-iso.sh >/dev/null
 out=$(boot "cat /etc/hostname;;cat /home/note;;exit;;echo respawned ok;;poweroff" 6 1.2)
 echo "$out" | grep -q "^two" && echo "$out" | grep -q "first session" && echo "$out" | grep -q "second session" && ok "roll forward: generation 2 sees data written under generation 1" || bad forward "$(echo "$out" | grep -E 'two|session')"
-echo "$out" | grep -q "starting /bin/sh .* again" && echo "$out" | grep -q "respawned ok" && ok "init respawns the shell when it exits" || bad respawn "$(echo "$out" | grep -E 'INIT|respawn')"
+echo "$out" | grep -q "\[init\] sh exited with status 0; restarting" && [ "$(echo "$out" | grep -c '\[init\] starting sh')" -ge 2 ] && echo "$out" | grep -q "respawned ok" && ok "user-space init respawns the shell when it exits" || bad respawn "$(echo "$out" | grep -iE 'init|respawn')"
 exit $fail

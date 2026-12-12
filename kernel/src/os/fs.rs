@@ -4,6 +4,8 @@ use super::*;
 // Read-only initrd filesystem: a ustar tar archive loaded by GRUB as a Multiboot module.
 
 pub static mut INITRD: &[u8] = &[];
+static MODULE_START: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static MODULE_END: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 pub fn fs_init(mbi: u64) {
     unsafe {
@@ -14,9 +16,16 @@ pub fn fs_init(mbi: u64) {
         if count == 0 { return; }
         let start = *(addr as *const u32) as u64;
         let end = *((addr + 4) as *const u32) as u64;
-        INITRD = core::slice::from_raw_parts(start as *const u8, (end - start) as usize);
+        MODULE_START.store(start, core::sync::atomic::Ordering::Relaxed);
+        MODULE_END.store(end, core::sync::atomic::Ordering::Relaxed);
         RESERVE_END = core::cmp::max(RESERVE_END, end);
     }
+}
+
+/// Point the initrd slice at the module through the direct map (call after `mm_init`, before the identity map is dropped).
+pub fn fs_attach() {
+    let (s, e) = (MODULE_START.load(core::sync::atomic::Ordering::Relaxed), MODULE_END.load(core::sync::atomic::Ordering::Relaxed));
+    if e > s { unsafe { INITRD = core::slice::from_raw_parts(pptr::<u8>(s) as *const u8, (e - s) as usize); } }
 }
 
 fn parse_octal(b: &[u8]) -> usize {

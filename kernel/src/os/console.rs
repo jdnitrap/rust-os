@@ -43,7 +43,7 @@ static CUR_ROW: AtomicUsize = AtomicUsize::new(0);
 static CUR_COL: AtomicUsize = AtomicUsize::new(0);
 
 pub fn vga_clear() {
-    let vga = 0xb8000 as *mut u16;
+    let vga = pptr::<u16>(0xb8000);
     for i in 0..80 * 25 {
         unsafe { vga.add(i).write_volatile(0x0F20) };
     }
@@ -52,7 +52,7 @@ pub fn vga_clear() {
 }
 
 pub fn vga_scroll() {
-    let vga = 0xb8000 as *mut u16;
+    let vga = pptr::<u16>(0xb8000);
     unsafe {
         for i in 0..80 * 24 {
             vga.add(i).write_volatile(vga.add(i + 80).read_volatile());
@@ -64,7 +64,7 @@ pub fn vga_scroll() {
 }
 
 pub fn vga_putc(c: u8) {
-    let vga = 0xb8000 as *mut u16;
+    let vga = pptr::<u16>(0xb8000);
     let mut row = CUR_ROW.load(Ordering::Relaxed);
     let mut col = CUR_COL.load(Ordering::Relaxed);
     match c {

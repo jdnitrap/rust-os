@@ -38,7 +38,7 @@ pub fn run_command(line: &[u8]) {
     let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
     match cmd {
         b"" => {}
-        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest wxtext wxrodata wxheap wxstack crash nullderef unmap halt"),
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot mounts vmap idprobe status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov autosync events syncfail heaptest frametest wxtext wxrodata wxheap wxstack crash nullderef unmap halt"),
         b"mem" => {
             unsafe {
                 for i in 0..NREGIONS {
@@ -101,6 +101,26 @@ pub fn run_command(line: &[u8]) {
             com1_write_string("spawned A B C\n");
         }
         b"yield" => yield_now(),
+        b"vmap" => {
+            let local = 0u8;
+            let heap = alloc::boxed::Box::new(0u64);
+            kprintln!("kernel code   {:#018x}  (higher half, linked at 0xffffffff80000000 + physical)", vmap as usize);
+            kprintln!("kernel stack  {:#018x}  (higher half)", &local as *const u8 as usize);
+            kprintln!("kernel heap   {:#018x}  (direct map, 0xffff800000000000 + physical)", &*heap as *const u64 as usize);
+            kprintln!("page tables   CR3={:#x}", current_root());
+        }
+        b"idprobe" => spawn("idprobe", idprobe_thread),
+        b"mounts" => kprint!("{}", mounts_string()),
+        b"events" => events_dump(arg_s.trim().parse().unwrap_or(32)),
+        b"autosync" => { AUTOSYNC_ON.store(arg_s.trim() != "off", core::sync::atomic::Ordering::Relaxed); kprintln!("autosync {}", if arg_s.trim() == "off" { "off" } else { "on" }); }
+        b"syncfail" => {
+            // test hook: write N payload sectors of a new snapshot, then cut "power" (no commit record, no flush)
+            // `syncfail N`: write at most N payload sectors, cut power BEFORE the commit record.  `syncfail commit`: finish the sync, then cut power.
+            let r = if arg_s.trim() == "commit" { disk_sync_ex(None) } else { disk_sync_ex(Some(arg_s.trim().parse().unwrap_or(1))) };
+            match r { Ok(_) => kprintln!("syncfail: completed (nothing to interrupt)"), Err(e) => kprintln!("syncfail: {}", e) }
+            kprintln!("[POWER] hard reset now");
+            unsafe { outb(0x64, 0xFE); }
+        }
         b"wxtext" => spawn("wxtext", wx_text_thread),
         b"wxrodata" => spawn("wxrodata", wx_rodata_thread),
         b"wxheap" => spawn("wxheap", wx_heap_thread),
@@ -223,7 +243,7 @@ pub fn run_command(line: &[u8]) {
         }
         b"tasks" | b"ps" => unsafe {
             let f = irq_save();
-            let tasks = &*core::ptr::addr_of!(TASKS);
+            let tasks = tasks();
             for (i, t) in tasks.iter().enumerate() {
                 com1_write_dec(i as u64);
                 com1_write_string(" ");
@@ -360,4 +380,13 @@ pub extern "C" fn wx_stack_thread() {
     let f: extern "C" fn() = unsafe { core::mem::transmute(core::hint::black_box(b.as_mut_ptr())) };
     f();
     kprintln!("[wx] HOLE: kernel stacks are executable");
+}
+
+fn vmap() {}
+
+/// The boot identity map is gone: a kernel access through a low physical address must fault.
+pub extern "C" fn idprobe_thread() {
+    kprintln!("[idprobe] reading the kernel image through its old identity address 0x100000...");
+    let v = unsafe { core::ptr::read_volatile(0x10_0000 as *const u8) };
+    kprintln!("[idprobe] HOLE: the low identity map still exists (read {:#x})", v);
 }

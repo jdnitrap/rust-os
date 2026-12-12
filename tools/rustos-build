@@ -91,6 +91,8 @@ def build(cfgpath):
         etc["security"] = (cfg.get("security.default", "strict") + "\n").encode()
         if cfg.get("init"):
             if cfg["init"] not in cfg["packages"]: shutil.rmtree(gdir); die("init program '%s' is not in packages" % cfg["init"])
+            if "init" not in cfg["packages"] and os.path.exists(os.path.join(BINDIR, "init")):
+                add_file(tar, "bin/init", open(os.path.join(BINDIR, "init"), "rb").read(), 0o755)   # the user-space supervisor
             etc["init"] = (cfg["init"] + "\n").encode()
             if "init.caps" in cfg: etc["init.caps"] = (cfg["init.caps"] + "\n").encode()
         for k, v in cfg["etc"].items(): etc[k] = v.encode()

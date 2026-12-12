@@ -43,6 +43,12 @@ echo "$out" | grep -q "^alpha" && echo "$out" | grep -q "^1$" && echo "$out" | g
 echo "$out" | grep -q "^wc  " && bad pkgs1 "wc must not exist in generation 1" || ok "generation 1 lacks packages it never declared"
 $RB list | grep -q "^\* generation 1" && ok "list marks the current generation" || bad listcur "no star on 1"
 
+# reproducibility: the same configuration built again yields byte-identical kernel and initrd (the manifest hashes compare equal)
+$RB build /tmp/rustos-cfg-a.rustos >/dev/null
+h1=$(python3 -c "import json;m=json.load(open('$RUSTOS_STATE/generations/1/manifest.json'));print(m['sha256']['kernel'],m['sha256']['initrd.tar'])")
+h3=$(python3 -c "import json;m=json.load(open('$RUSTOS_STATE/generations/3/manifest.json'));print(m['sha256']['kernel'],m['sha256']['initrd.tar'])")
+[ "$h1" = "$h3" ] && ok "reproducible: the same configuration built twice gives identical kernel+initrd hashes" || bad repro "gen1=$h1 gen3=$h3"
+$RB rollback 1 >/dev/null
 $RB verify >/dev/null && ok "verify: hashes match manifests" || bad verify "unexpected mismatch"
 (echo x >> "$RUSTOS_STATE/generations/2/kernel") 2>/dev/null && bad immutable "wrote into a generation" || ok "generation files are read-only"
 (echo x > "$RUSTOS_STATE/generations/2/newfile") 2>/dev/null && bad immutable2 "created a file in a generation" || ok "generation directories are read-only"
@@ -54,5 +60,5 @@ hostname = "bad"
 packages = ["sh", "no-such-package"]
 C
 $RB build /tmp/rustos-cfg-bad.rustos >/dev/null 2>&1 && bad badpkg "accepted an unknown package" || ok "unknown package is rejected, no partial generation"
-[ "$($RB list | grep -c generation)" = 2 ] && ok "failed build left no generation behind" || bad leftover "extra generation"
+[ "$($RB list | grep -c generation)" = 3 ] && ok "failed build left no generation behind" || bad leftover "extra generation"
 exit $fail

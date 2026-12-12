@@ -8,7 +8,12 @@ pub static PREEMPT: AtomicBool = AtomicBool::new(false);
 
 pub fn ticks() -> u64 { TICKS.load(Ordering::Relaxed) }
 
+/// Hardware interrupts taken, by source: 0 timer, 1 keyboard, 2 serial, 3 anything else (should stay 0 on QEMU).
+pub static IRQ_COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+pub fn irq_counts() -> [u64; 4] { [IRQ_COUNT[0].load(Ordering::Relaxed), IRQ_COUNT[1].load(Ordering::Relaxed), IRQ_COUNT[2].load(Ordering::Relaxed), IRQ_COUNT[3].load(Ordering::Relaxed)] }
+
 pub fn irq_handler(vec: u64) {
+    IRQ_COUNT[match vec { 32 => 0, 33 => 1, 36 => 2, _ => 3 }].fetch_add(1, Ordering::Relaxed);
     unsafe {
         if vec == 32 {
             TICKS.fetch_add(1, Ordering::Relaxed);
@@ -26,7 +31,7 @@ pub fn irq_handler(vec: u64) {
             schedule();
         }
         // The interrupted task was killed (e.g. Ctrl-C) and nothing else was runnable: idle until it is.
-        while (&*core::ptr::addr_of!(TASKS))[CURRENT].state == T_DEAD {
+        while cur_task().state == T_DEAD {
             schedule();
             core::arch::asm!("sti", "hlt", "cli", options(nostack));
         }
@@ -94,6 +99,7 @@ pub extern "C" fn exception_handler(f: &mut TrapFrame) {
     unsafe {
         if CURRENT != 0 {
             // kill only the faulting thread and switch away (never returns here)
+            event(EV_FAULT, CURRENT as u64, if vec == 14 { read_cr2() } else { rip });
             mark_dead(CURRENT, Some(139));
             com1_write_string("thread killed\n");
             // switch away for good; if nothing else is runnable yet, idle (IF=1) until something is

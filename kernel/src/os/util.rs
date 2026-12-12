@@ -85,6 +85,14 @@ impl<const N: usize> LogBuf<N> {
         let p = self.pos.fetch_add(1, Ordering::Relaxed);
         self.buf[p % N].store(b, Ordering::Relaxed);
     }
+    /// Total bytes ever written.
+    pub fn pos(&self) -> usize { self.pos.load(Ordering::Relaxed) }
+    /// Bytes written since position `from` (oldest first); if more than N were written the oldest are gone.
+    pub fn since(&self, from: usize) -> alloc::vec::Vec<u8> {
+        let p = self.pos.load(Ordering::Relaxed);
+        let start = from.max(p.saturating_sub(N));
+        (start..p).map(|i| self.buf[i % N].load(Ordering::Relaxed)).collect()
+    }
     /// The retained log, oldest byte first (at most N bytes).
     pub fn snapshot(&self) -> alloc::vec::Vec<u8> {
         let p = self.pos.load(Ordering::Relaxed);
