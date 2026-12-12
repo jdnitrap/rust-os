@@ -192,6 +192,26 @@ pub fn sysinfo(buf: &mut [u8]) -> usize {
 /// Sync the disk and power the machine off (needs the `power` capability); returns only on failure.
 pub fn poweroff() -> bool { syscall(62, 0, 0, 0); false }
 pub fn reboot() -> bool { syscall(63, 0, 0, 0); false }
+/// Call `f` for each line (without the newline; lines longer than 256 bytes are truncated) read from `fd` until EOF.
+pub fn for_each_line(fd: u64, mut f: impl FnMut(&[u8])) {
+    let mut buf = [0u8; 512];
+    let mut line = [0u8; 256];
+    let mut ll = 0usize;
+    loop {
+        match read(fd, &mut buf) {
+            Some(0) | None => break,
+            Some(k) => {
+                for &c in &buf[..k] {
+                    if c == b'\n' { f(&line[..ll]); ll = 0; } else if ll < line.len() { line[ll] = c; ll += 1; }
+                }
+            }
+        }
+    }
+    if ll > 0 { f(&line[..ll]); }
+}
+/// fd for a file argument, or stdin (0) when the argument is empty. None if the file cannot be opened.
+pub fn input_fd(path: &str) -> Option<u64> { if path.is_empty() { Some(0) } else { open(path, O_READ) } }
+pub fn parse_num(s: &str) -> Option<u64> { let mut v = 0u64; let mut any = false; for c in s.bytes() { if !c.is_ascii_digit() { return None; } v = v * 10 + (c - b'0') as u64; any = true; } if any { Some(v) } else { None } }
 pub fn wait(pid: u64) -> u64 { syscall(11, pid, 0, 0) }
 /// fork(): Some(0) in the child, Some(pid) in the parent.
 pub fn fork() -> Option<u64> {

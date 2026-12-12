@@ -52,7 +52,7 @@ fn map_user_page(root: u64, maps: &mut Vec<UMap>, vpage: u64, writable: bool, ex
         return Some(f);
     }
     let f = alloc_frame()?;
-    unsafe { core::ptr::write_bytes(f as *mut u8, 0, 4096) };
+    unsafe { core::ptr::write_bytes(pptr::<u8>(f), 0, 4096) };
     let um = UMap { va: vpage, frame: f, rw: writable, exec };
     maps.push(um);
     if !map_page_in(root, vpage, f, um.flags()) { return None; }
@@ -93,7 +93,7 @@ fn load_elf(root: u64, d: &[u8], frames: &mut Vec<UMap>) -> Result<u64, &'static
                 unsafe {
                     core::ptr::copy_nonoverlapping(
                         d.as_ptr().add(off + (lo - vaddr) as usize),
-                        (f + (lo - page)) as *mut u8,
+                        pptr::<u8>(f + (lo - page)),
                         (hi - lo) as usize,
                     );
                 }
@@ -108,7 +108,7 @@ fn load_elf(root: u64, d: &[u8], frames: &mut Vec<UMap>) -> Result<u64, &'static
 fn setup_stack(root: u64, maps: &mut Vec<UMap>) -> bool {
     for i in 1..=STACK_PAGES {
         let f = match alloc_frame() { Some(f) => f, None => return false };
-        unsafe { core::ptr::write_bytes(f as *mut u8, 0, 4096) };
+        unsafe { core::ptr::write_bytes(pptr::<u8>(f), 0, 4096) };
         let va = STACK_TOP - i * 4096;
         let um = UMap { va, frame: f, rw: true, exec: false };
         maps.push(um);
@@ -533,7 +533,7 @@ fn sys_sbrk(n: u64) -> u64 {
         let end = (new + 0xfff) & !0xfff;
         while page < end {
             let f = match alloc_frame() { Some(f) => f, None => return u64::MAX };
-            core::ptr::write_bytes(f as *mut u8, 0, 4096);
+            core::ptr::write_bytes(pptr::<u8>(f), 0, 4096);
             let um = UMap { va: page, frame: f, rw: true, exec: false };
             t.umaps.push(um);
             if !map_page_in(t.cr3, page, f, um.flags()) { return u64::MAX; }
@@ -570,7 +570,7 @@ fn sys_fork(f: &TrapFrame) -> u64 {
         let mut ok = true;
         for m in parent_maps.iter() {
             let nf = match alloc_frame() { Some(x) => x, None => { ok = false; break; } };
-            core::ptr::copy_nonoverlapping(m.frame as *const u8, nf as *mut u8, 4096);
+            core::ptr::copy_nonoverlapping(pptr::<u8>(m.frame) as *const u8, pptr::<u8>(nf), 4096);
             let um = UMap { va: m.va, frame: nf, rw: m.rw, exec: m.exec };
             maps.push(um);
             if !map_page_in(root, m.va, nf, um.flags()) { ok = false; break; }

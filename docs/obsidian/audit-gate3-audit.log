@@ -1,0 +1,31 @@
+module            loc   unsafe  static mut       asm
+main               91        6           0         5
+boot               76        0           0         1
+caps               71        2           0         0
+console           108        7           0         0
+fs                 46        2           1         0
+gdt                48        1           3         1
+idt               175        1           1         2
+irq                99        7           0         3
+kbd                34        1           0         0
+mm                210       13          12         0
+mod                49        0           0         0
+netdev            148       10           1         0
+net               374        2           4         0
+paging            191       15           0         4
+pci                59        5           1         0
+power              60        2           0         2
+sched             295       13           3         3
+shell             323       14           0         6
+signals           110        7           0         1
+status             39        4           0         0
+tcp               381        1           2         0
+time              126        6           1         2
+usermem            37        2           0         0
+user              603       34           1         1
+util               79        9           1         8
+vfs               411       24           3         0
+virtio            116        5           1         0
+TOTAL            4359      193          35        39
+user-space (programs + runtime): 1961 lines (outside the trusted kernel)
+AUDIT OK (budgets: unsafe<=196 static_mut<=38 loc<=4450)

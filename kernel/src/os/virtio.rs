@@ -85,13 +85,13 @@ unsafe fn blk_xfer_locked(sector: u64, write: bool, buf: &mut [u8; 512]) -> bool
     let dma = b.dma;
     let data = dma + 512;
     let status = dma + 16;
-    core::ptr::write_volatile(dma as *mut u32, if write { 1 } else { 0 }); // type
-    core::ptr::write_volatile((dma + 4) as *mut u32, 0);
-    core::ptr::write_volatile((dma + 8) as *mut u64, sector);
-    core::ptr::write_volatile(status as *mut u8, 0xff);
-    if write { core::ptr::copy_nonoverlapping(buf.as_ptr(), data as *mut u8, 512); }
+    core::ptr::write_volatile(pptr::<u32>(dma), if write { 1 } else { 0 }); // type
+    core::ptr::write_volatile(pptr::<u32>(dma + 4), 0);
+    core::ptr::write_volatile(pptr::<u64>(dma + 8), sector);
+    core::ptr::write_volatile(pptr::<u8>(status), 0xff);
+    if write { core::ptr::copy_nonoverlapping(buf.as_ptr(), pptr::<u8>(data), 512); }
     // descriptors: header -> data -> status
-    let d = b.desc as *mut u64;
+    let d = pptr::<u64>(b.desc);
     let desc = |i: usize, addr: u64, len: u32, flags: u16, next: u16| {
         let p = d.add(i * 2);
         core::ptr::write_volatile(p, addr);
@@ -103,15 +103,15 @@ unsafe fn blk_xfer_locked(sector: u64, write: bool, buf: &mut [u8; 512]) -> bool
     desc(1, data, 512, 1 | if write { 0 } else { 2 }, 2);
     desc(2, status, 1, 2, 0);
     // avail ring: [flags u16][idx u16][ring u16 ...]
-    let aidx = (b.avail + 2) as *mut u16;
+    let aidx = pptr::<u16>(b.avail + 2);
     let slot = core::ptr::read_volatile(aidx) as usize % b.qsize as usize;
-    core::ptr::write_volatile((b.avail + 4 + 2 * slot as u64) as *mut u16, 0);
+    core::ptr::write_volatile(pptr::<u16>(b.avail + 4 + 2 * slot as u64), 0);
     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
     core::ptr::write_volatile(aidx, core::ptr::read_volatile(aidx).wrapping_add(1));
     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
     outw(b.io + 16, 0); // notify queue 0
     // poll the used ring
-    let uidx = (b.used + 2) as *const u16;
+    let uidx = pptr::<u16>(b.used + 2) as *const u16;
     let mut spins = 0u32;
     while core::ptr::read_volatile(uidx) == b.last_used {
         spins += 1;
@@ -120,8 +120,8 @@ unsafe fn blk_xfer_locked(sector: u64, write: bool, buf: &mut [u8; 512]) -> bool
     }
     b.last_used = b.last_used.wrapping_add(1);
     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-    if core::ptr::read_volatile(status as *const u8) != 0 { return false; }
-    if !write { core::ptr::copy_nonoverlapping(data as *const u8, buf.as_mut_ptr(), 512); }
+    if core::ptr::read_volatile(pptr::<u8>(status) as *const u8) != 0 { return false; }
+    if !write { core::ptr::copy_nonoverlapping(pptr::<u8>(data) as *const u8, buf.as_mut_ptr(), 512); }
     true
 }
 

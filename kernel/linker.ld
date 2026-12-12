@@ -20,11 +20,13 @@ SECTIONS
     {
         *(.text .text.*)
     } :text
+    _text_end = .;
 
     .rodata ALIGN(0x1000) :
     {
         *(.rodata .rodata.*)
     } :rodata
+    _rodata_end = .;
 
     .data ALIGN(0x1000) :
     {

@@ -20,6 +20,7 @@ packages = [
   "ifconfig", "ping", "nslookup", "udpecho", "httpget", "httpd",
   "hello", "count", "pid", "memtest", "bump", "stress",
   "status", "dmesg", "uptime", "capsh", "poweroff", "reboot",
+  "grep", "head", "tail", "sort", "uniq", "tee",
 ]
 
 # Extra files baked into the read-only system image (/etc/...). Keys are paths, values are file contents.

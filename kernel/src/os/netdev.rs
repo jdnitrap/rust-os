@@ -29,26 +29,26 @@ impl VQueue {
         }
     }
     unsafe fn set_desc(&self, i: usize, addr: u64, len: u32, flags: u16) {
-        let p = (self.desc + 16 * i as u64) as *mut u64;
+        let p = pptr::<u64>(self.desc + 16 * i as u64);
         core::ptr::write_volatile(p, addr);
         core::ptr::write_volatile(p.add(1) as *mut u32, len);
         core::ptr::write_volatile((p as *mut u8).add(12) as *mut u16, flags);
         core::ptr::write_volatile((p as *mut u8).add(14) as *mut u16, 0);
     }
     unsafe fn push_avail(&self, head: u16) {
-        let idx = (self.avail + 2) as *mut u16;
+        let idx = pptr::<u16>(self.avail + 2);
         let slot = core::ptr::read_volatile(idx) as usize % self.qsize as usize;
-        core::ptr::write_volatile((self.avail + 4 + 2 * slot as u64) as *mut u16, head);
+        core::ptr::write_volatile(pptr::<u16>(self.avail + 4 + 2 * slot as u64), head);
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         core::ptr::write_volatile(idx, core::ptr::read_volatile(idx).wrapping_add(1));
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
     }
     unsafe fn pop_used(&mut self) -> Option<(u32, u32)> {
-        let uidx = core::ptr::read_volatile((self.used + 2) as *const u16);
+        let uidx = core::ptr::read_volatile(pptr::<u16>(self.used + 2) as *const u16);
         if uidx == self.last_used { return None; }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         let slot = self.last_used as usize % self.qsize as usize;
-        let e = (self.used + 4 + 8 * slot as u64) as *const u32;
+        let e = pptr::<u32>(self.used + 4 + 8 * slot as u64) as *const u32;
         let r = (core::ptr::read_volatile(e), core::ptr::read_volatile(e.add(1)));
         self.last_used = self.last_used.wrapping_add(1);
         Some(r)
@@ -108,7 +108,7 @@ pub fn nic_send(frame: &[u8]) -> bool {
         match NIC.as_mut() {
             None => false,
             Some(n) => {
-                let buf = n.tx_buf as *mut u8;
+                let buf = pptr::<u8>(n.tx_buf);
                 core::ptr::write_bytes(buf, 0, HDR);
                 core::ptr::copy_nonoverlapping(frame.as_ptr(), buf.add(HDR), frame.len());
                 n.tx.set_desc(0, n.tx_buf, (HDR + frame.len()) as u32, 0);
@@ -148,7 +148,7 @@ pub fn nic_poll(mut f: impl FnMut(&[u8])) {
             let n = NIC.as_mut().unwrap();
             if len > HDR && id < RX_BUFS {
                 let base = n.rx_bufs + (id * BUF_SZ) as u64;
-                let data = core::slice::from_raw_parts((base + HDR as u64) as *const u8, len - HDR);
+                let data = core::slice::from_raw_parts(pptr::<u8>(base + HDR as u64) as *const u8, len - HDR);
                 n.rx_frames += 1;
                 f(data);
             }

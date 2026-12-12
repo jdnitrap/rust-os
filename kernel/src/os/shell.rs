@@ -38,7 +38,7 @@ pub fn run_command(line: &[u8]) {
     let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
     match cmd {
         b"" => {}
-        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest crash nullderef unmap halt"),
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest wxtext wxrodata wxheap wxstack crash nullderef unmap halt"),
         b"mem" => {
             unsafe {
                 for i in 0..NREGIONS {
@@ -101,6 +101,10 @@ pub fn run_command(line: &[u8]) {
             com1_write_string("spawned A B C\n");
         }
         b"yield" => yield_now(),
+        b"wxtext" => spawn("wxtext", wx_text_thread),
+        b"wxrodata" => spawn("wxrodata", wx_rodata_thread),
+        b"wxheap" => spawn("wxheap", wx_heap_thread),
+        b"wxstack" => spawn("wxstack", wx_stack_thread),
         b"poweroff" | b"shutdown" => poweroff(),
         b"reboot" => reboot(),
         b"status" => kprint!("{}", status_string()),
@@ -201,12 +205,12 @@ pub fn run_command(line: &[u8]) {
             com1_write_string("unmapping frame ");
             com1_write_hex(f);
             com1_write_string(" present before=");
-            com1_write_dec(is_present(f) as u64);
-            set_present(f, false);
+            com1_write_dec(is_present(p2v(f)) as u64);
+            set_present(p2v(f), false);
             com1_write_string(" after=");
-            com1_write_dec(is_present(f) as u64);
+            com1_write_dec(is_present(p2v(f)) as u64);
             com1_write_string("\n");
-            set_present(f, true);
+            set_present(p2v(f), true);
             free_frame(f);
         },
         b"sleep" => {
@@ -286,10 +290,10 @@ fn frametest() {
     let mut ok = n == 500;
     for (i, &f) in fr.iter().enumerate() {
         if f % 4096 != 0 { ok = false; }
-        unsafe { *(f as *mut u64) = 0xABCD_0000 + i as u64; }
+        unsafe { *pptr::<u64>(f) = 0xABCD_0000 + i as u64; }
     }
     for (i, &f) in fr.iter().enumerate() {
-        if unsafe { *(f as *const u64) } != 0xABCD_0000 + i as u64 { ok = false; }
+        if unsafe { *pptr::<u64>(f) } != 0xABCD_0000 + i as u64 { ok = false; }
     }
     let mut sorted = fr.clone();
     sorted.sort();
@@ -300,7 +304,8 @@ fn frametest() {
     let g = alloc_frame().unwrap();
     let reuse = fr.contains(&g);
     free_frame(g);
-    kprintln!("frametest: n={} aligned_and_intact={} distinct={} counts_restored={} reuse={}", n, ok as u8, distinct as u8, counts as u8, reuse as u8);
+    let (lo, hi) = (sorted.first().copied().unwrap_or(0), sorted.last().copied().unwrap_or(0));
+    kprintln!("frametest: n={} aligned_and_intact={} distinct={} counts_restored={} reuse={} lowest={:#x} highest={:#x}", n, ok as u8, distinct as u8, counts as u8, reuse as u8, lo, hi);
 }
 
 fn blktest() {
@@ -329,4 +334,30 @@ fn split_caps(arg: &str) -> (u32, &str) {
         return (0, rest);
     }
     (default_caps(), arg)
+}
+
+// ---- kernel W^X proofs: each thread tries something the page tables forbid and must be killed by a page fault ----
+pub extern "C" fn wx_text_thread() {
+    kprintln!("[wx] writing to kernel text...");
+    unsafe { core::ptr::write_volatile(wx_text_thread as usize as *mut u8, 0x90) };
+    kprintln!("[wx] HOLE: kernel text is writable");
+}
+pub extern "C" fn wx_rodata_thread() {
+    kprintln!("[wx] writing to kernel rodata...");
+    unsafe { core::ptr::write_volatile(core::ptr::addr_of!(isr_table) as *mut u64, 0) };
+    kprintln!("[wx] HOLE: kernel rodata is writable");
+}
+pub extern "C" fn wx_heap_thread() {
+    kprintln!("[wx] executing from the kernel heap...");
+    let v = alloc::vec![0xC3u8; 16]; // ret
+    let f: extern "C" fn() = unsafe { core::mem::transmute(v.as_ptr()) };
+    f();
+    kprintln!("[wx] HOLE: the heap is executable");
+}
+pub extern "C" fn wx_stack_thread() {
+    kprintln!("[wx] executing from a kernel stack...");
+    let mut b = [0xC3u8; 16];
+    let f: extern "C" fn() = unsafe { core::mem::transmute(core::hint::black_box(b.as_mut_ptr())) };
+    f();
+    kprintln!("[wx] HOLE: kernel stacks are executable");
 }

@@ -1,6 +1,6 @@
 # RustOS validation matrix (M0–M7) — evidence vs. claims
 
-Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 96 checks in `tools/test.sh`, all passing — see gate result #2 below) plus
+Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 111 checks in `tools/test.sh`, all passing — see gate result #4 below) plus
 manual QEMU-monitor checks. "Proof" names the test scenario in `tools/test.sh`; logs are `/tmp/rustos-test-<name>.log`.
 Legend: ✅ validated by a test · 🟡 works but weaker than the original wording · ❌ not implemented / claim was wrong.
 
@@ -40,7 +40,7 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | claim | status | proof / note |
 |---|---|---|
 | Parse bootloader memory map | ✅ | `boot` ([MM] usable KiB=261631), `mem` regions |
-| Frame allocator | 🟡 | `mm` (500 frames: aligned, distinct, intact, counts restored, reuse). It is **bump + free list**, not buddy; frames only below 1 GiB |
+| Frame allocator | 🟡 | `mm` (500 frames: aligned, distinct, intact, counts restored, reuse). **Top-down pool over every usable RAM range + free list** (not buddy). Since firm-ground C1 it is *not* limited to 1 GiB: `bigmem2048`/`bigmem5120` allocate and verify frames at 0x7ff… and 0x17ff… |
 | Page tables / paging | ✅ | per-process address spaces, 4 KiB map/unmap/split (`multi`, `isolation`, `userproofs`); kernel stays on a 1 GiB identity map (no higher-half) |
 | Heap allocator | ✅ | `mm` (3000 random alloc/free ops, integrity + full coalescing back to original free size); `vec` |
 | double-free detection | 🟡 (now) | `dfheap`/`dfframe`: freeing a block that is already free (or outside the heap) panics with a clear message; frame allocator rejects double/never-allocated frames. Cannot detect freeing a block that has since been *re-allocated* (would need an allocation map) |
@@ -139,6 +139,21 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | compat profile | ✅ | `sec`: generation 2 (compat) pings by default |
 | Not yet | ❌ | per-path caps, device caps, per-program syscall allow-lists, users/auth, binary-compat shim |
 
+## Audit gate result #4 — after firm-ground C1 (direct map, big RAM, kernel W^X) (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate4-full.log` (audit table: `docs/obsidian/audit-gate4-audit.log`).
+
+**Summary: 111 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** New since gate #3: `bigmem2048`, `bigmem2048-reboot`, `bigmem2048-above-1GiB`, `bigmem5120` (+`-reboot`, `-above-1GiB`, `-above-4GiB`), `wx`, `wx-all-blocked`.
+- `audit`: TOTAL            4487      201          37        43 / AUDIT OK (budgets: unsafe<=206 static_mut<=38 loc<=4550) (budgets re-baselined with the reason in `docs/UNSAFE-BUDGET.txt`)
+- The long soak (8 cold boots × 60 iterations) was run separately: `docs/obsidian/soak-long.log`, `SOAK OK`.
+- Caveats: QEMU only; the direct map is built for the largest RAM range seen (up to 256 GiB); bigmem scenarios use 2 GiB and 5 GiB guests — not tested at 64+ GiB or with real firmware memory maps.
+
+## Audit gate result #3 — after the shell-feel drop (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate3-full.log`.
+
+**Summary: 102 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.** (New since gate #2: `shellfeel*`, `filters`, `keyboard-arrows`, history-persistence in `daily`.)
+- `audit`: TOTAL            4359      193          35        39 / AUDIT OK (budgets: unsafe<=196 static_mut<=38 loc<=4450)
+- Honest note: the first run of this gate had 3 failures (`persist1`, `persist2`, `dirpersist1`) — not kernel bugs: the shell now persists `/home/.history`, so each persisted-file count was one higher than the test's hardcoded number. Expectations were updated (with a comment) and the full gate re-run clean. Exact-count assertions will keep needing this when shell behavior changes.
+
 ## Audit gate result #2 — after the polish + feels-real pass (full `tools/test.sh`, fresh build, unfiltered log)
 Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate2-full.log` (audit table: `docs/obsidian/audit-gate2-audit.log`).
 
@@ -174,7 +189,18 @@ Scenarios: boot; kernel; fs; sched; isolation; multi; usersh; redirect; pipes; k
 | generation switch keeps `/home` (separate disk image) | ✅ | `daily` (gen2 → gen1 → gen2) |
 | `status`, `dmesg` (capability-gated), `[READY]` banner | ✅ | `observe`, `sec` (strict denies `dmesg`, `-c log` grants it) |
 | process-slot reuse (heap growth 3.1 KB/iter → 0) | ✅ | `soak` (`stress`: frames and heap flat over 80 iterations) |
-| Not claimed | ❌ | on-disk boot, journaling, multi-user, lines of crash-safety beyond the 5 s sync window |
+| shell feel (editing, history, completion, quoting, variables, globs, `;`/`&&`/`||`, scripts, filters) | ✅ | `shellfeel`, `shellfeel-history`, `shellfeel-kill`, `filters`, `keyboard-arrows`; details and limits in `docs/FEELS-REAL.md` |
+| Not claimed | ❌ | on-disk boot, journaling, multi-user, crash-safety beyond the 5 s sync window, job control, shell functions/loops |
+
+## Firm ground: (A) harden/soak and (C) deepen — progress
+| claim | status | proof |
+|---|---|---|
+| long soak (8 cold boots × 60 iterations of spawn/fork+exec/pipe/file/ping + fstest/syserr/forktest/HTTP) | ✅ | `docs/obsidian/soak-long.log`: every boot passed; frames and heap flat (0 B/iter); boot counter on disk 1..8 |
+| RAM above 1 GiB is usable (direct map, multi-range top-down frame pool) | ✅ (QEMU) | `bigmem2048`, `bigmem5120` (+`-reboot`, `-above-1GiB`, `-above-4GiB`): frames at 0x7ffc7000 and 0x17ffea000; page tables, user pages, virtio DMA rings/buffers all there; fork/exec/stress/ping/poweroff/persist work |
+| every frame access goes through one seam (`p2v`/`pptr`) | ✅ | `physmem.rs`; paging, user, virtio, net and shell code converted; no code assumes identity-mapped frames |
+| kernel W^X (text r-x, rodata r--, rest rw- never executable) + CR0.WP | ✅ | `wx`: write to text and rodata → `#PF err=0x3`; execute from heap and from a kernel stack → `#PF err=0x11`; only the offending thread dies |
+| huge-page split keeps NX | ✅ (bug found) | the old split dropped NX, which would have re-opened execute on heap/direct-map pages after a guard-page split |
+| Still soft | 🟡 | kernel image/heap are still linked low (identity-mapped) — not a true higher-half kernel; every user address space still maps the low identity region (supervisor-only, now non-executable except text); no KASLR; direct map capped at 256 GiB; low 1 MiB is mapped RW/NX |
 
 ## Open items inside M0–M7 (not claimed done)
 1. Double-free of a *re-allocated* block is undetected (M3).

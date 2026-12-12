@@ -12,6 +12,9 @@
 #   2026-12-12  feels-real pass: +~110 loc for lifecycle (init supervisor, sync daemon, poweroff/reboot: power.rs), observability
 #               (status.rs, kernel log ring, dmesg/sysinfo syscalls), two more capabilities (log, power) and pid-slot reuse
 #               with zombie semantics. unsafe 187 -> 193 (port I/O for poweroff/reboot, syscall glue); static mut stays 35.
-UNSAFE_MAX=196
+#   2026-12-12  firm-ground C1: physical-memory layer + high-half direct map for all RAM (physmem.rs), top-down multi-range frame pool,
+#               kernel W^X + CR0.WP (paging.rs), and four proof threads for it (shell.rs). unsafe 193 -> 201, loc ~4340 -> ~4490.
+#               Justification: raw page-table/MSR/CR access is inherent; every frame access now goes through one audited seam (p2v/pptr).
+UNSAFE_MAX=206
 STATIC_MUT_MAX=38
-KERNEL_LOC_MAX=4450
+KERNEL_LOC_MAX=4550

@@ -13,6 +13,19 @@ do ordinary things, reboot, and nothing surprising is lost or leaked.
 | 6 | **Observability** | ✅ (basic) | `[READY] host generation profile` banner, `status` (host/generation/profile/uptime/time/memory/tasks/net/disk/autosyncs; also a user program), `dmesg` (kernel log ring, 16 KiB; needs the `log` capability like Linux `dmesg_restrict` — default-deny under strict), `[CAP] deny ...` audit lines, `[INIT]`/`[POWER]` lifecycle lines (`observe`, `sec`). Not a flight recorder: no per-syscall trace, no persistent log |
 | 7 | **Soak** | ✅ (short) | `tools/soak.sh [boots] [iterations]`: repeated cold boots on one disk image; each boot runs a boot counter, `fstest`, `syserr`, `forktest`, an HTTP fetch, a pipe, `stress N` (spawn/fork+exec/pipe/file/ping loops with frame+heap drift check) and `poweroff`. See results below |
 
+## Shell feel (user `sh`, `no_std`, no allocator)
+| feature | how to try | proof |
+|---|---|---|
+| line editing: ←/→, Home/End, Del, Backspace anywhere, Ctrl-A/E/B/F/K/U/W/L, Ctrl-D (EOF) | type, move, insert in the middle | `shellfeel` (inserted `XYZ` mid-line → `echo abcXYZdef`; Ctrl-U discards the line) |
+| history: ↑/↓ or Ctrl-P/N, 16 lines, `history`, persisted to `/home/.history` | press ↑ | `shellfeel-history` (↑ re-ran the previous command), `daily` (history survives poweroff + a generation switch) |
+| works on both consoles | serial terminals send ESC sequences; the PS/2 driver now emits the same sequences for the extended arrow/Home/End/Del keys | `keyboard-arrows` (QEMU `sendkey up`) |
+| Tab completion: commands (first word, from `/bin` + builtins) and paths; lists candidates when ambiguous | `cat /etc/mo<Tab>` | `shellfeel` (completes to `/etc/motd`) |
+| words: `'single'`/`"double"` quotes, `$VAR`, `${VAR}`, `$?`, `NAME=value`, `*` globbing, `# comments` | `x=1; echo "$x $?" *.txt` | `shellfeel` |
+| control: `a ; b`, `a && b`, `a \|\| b`, pipelines, `> >>`, trailing `&` | | `shellfeel`, `pipes`, `redirect` |
+| scripting: `sh file`, `source file`, variables persist across `source` | `sh /tmp/s.sh` | `shellfeel` (`from script`, `x is 7`, `x=7`) |
+| filters to pipe through: `grep [-v -c -i]`, `head`, `tail`, `sort [-r -n]`, `uniq [-c]`, `tee`, `wc`, `upper` | `ls /bin \| sort \| head -n 3` | `filters` |
+| limits | | no job control (`fg`/`bg`/Ctrl-Z), no functions/loops/`if`, 16 variables, 160-char lines, quotes protect words but a quoted operator inside a *pipeline stage* is parsed by the raw splitter only (quote-aware), globs only match one directory level and use a single `*` per path component, scripts ≤ 2 KiB, no `~` expansion, no aliases |
+
 ## Soak notes (what it found)
 - First run: frames flat, but **heap grew ~3.1 KB per iteration** — dead process slots were never reused, so a long session would exhaust the 4 MiB heap
   (~1,300 iterations ≈ 6,500 processes). Fixed with slot reuse + zombie semantics (`wait()` marks the exit status collected; a slot is reused once it is

@@ -47,3 +47,5 @@ pub mod status;
 pub use status::*;
 pub mod power;
 pub use power::*;
+pub mod physmem;
+pub use physmem::*;

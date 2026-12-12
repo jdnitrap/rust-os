@@ -53,6 +53,9 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     com1_write_string(" heap KiB=");
     com1_write_dec((heap_free_bytes() / 1024) as u64);
     com1_write_string("\n");
+    kernel_wx_init();
+    com1_write_string("[MM] kernel W^X: text r-x, rodata r--, data/heap/stacks rw- (never executable), CR0.WP on\n");
+    kprintln!("[MM] direct map: {} GiB of physical address space at {:#x} (RAM above 1 GiB is usable)", DIRECT_MAP_BYTES.load(core::sync::atomic::Ordering::Relaxed) >> 30, DIRECT_MAP_BASE);
 
     load_gdt();
     com1_write_string("[GDT2+TSS]\n");

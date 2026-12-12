@@ -6,14 +6,18 @@ extern "C" {
     pub static _kernel_end: u8;
 }
 
-pub const IDENT_LIMIT: u64 = 1 << 30; // identity-mapped region
 pub const HEAP_SIZE: usize = 4 << 20;
 
 pub static mut REGIONS: [(u64, u64); 16] = [(0, 0); 16]; // available (start, end)
 pub static mut NREGIONS: usize = 0;
 pub static mut TOTAL_RAM: u64 = 0;
-pub static mut FRAME_NEXT: u64 = 0;
-pub static mut FRAME_END: u64 = 0;
+/// Free physical ranges [start, end) for frame allocation, handed out top-down (highest addresses first, so that
+/// machines with more than 1 GiB of RAM exercise the direct map from the first allocation).
+pub static mut POOL: [(u64, u64); 16] = [(0, 0); 16];
+pub static mut NPOOL: usize = 0;
+/// Frames reserved low (identity-reachable) for the direct map's own page tables.
+static mut BOOT_NEXT: u64 = 0;
+static mut BOOT_END: u64 = 0;
 pub static mut FREE_FRAMES: u64 = 0; // head of free list (frame addr)
 pub static mut FRAMES_ALLOCATED: u64 = 0;
 
@@ -33,7 +37,7 @@ pub fn parse_memory_map(mbi: u64) {
             let ty = *((addr + 20) as *const u32);
             if ty == 1 && NREGIONS < 16 {
                 let s = base;
-                let e = core::cmp::min(base + len, IDENT_LIMIT);
+                let e = base + len;
                 if e > s {
                     REGIONS[NREGIONS] = (s, e);
                     NREGIONS += 1;
@@ -53,32 +57,52 @@ pub static mut RESERVE_END: u64 = 0; // end of boot modules (initrd), set by fs_
 pub fn mm_init() {
     unsafe {
         let kend = align_up(core::cmp::max(core::ptr::addr_of!(_kernel_end) as u64, RESERVE_END), 4096);
+        let max_end = (0..NREGIONS).map(|i| REGIONS[i].1).max().unwrap_or(0);
+        let table_frames = 1 + ((max_end + (1 << 30) - 1) >> 30); // PDPT + one PD per GiB of address space
         for i in 0..NREGIONS {
             let (s, e) = REGIONS[i];
+            let s = core::cmp::max(s, 1 << 20); // never hand out the BIOS/boot-info area below 1 MiB
+            if e <= s { continue; }
             if kend >= s && kend < e {
-                let heap_start = kend;
-                let heap_end = heap_start + HEAP_SIZE as u64;
-                if heap_end <= e {
-                    HEAP.add_free(heap_start as usize, HEAP_SIZE);
-                    HEAP_LO = heap_start as usize;
+                let heap_end = kend + HEAP_SIZE as u64;
+                let tables_end = heap_end + table_frames * 4096;
+                if tables_end <= e {
+                    HEAP.add_free(kend as usize, HEAP_SIZE);
+                    HEAP_LO = kend as usize;
                     HEAP_HI = heap_end as usize;
-                    FRAME_NEXT = heap_end;
-                    FRAME_END = e;
+                    BOOT_NEXT = heap_end;
+                    BOOT_END = tables_end;
+                    if e > tables_end && NPOOL < 16 { POOL[NPOOL] = (tables_end, e); NPOOL += 1; }
                 }
+            } else if NPOOL < 16 {
+                POOL[NPOOL] = (s, e); NPOOL += 1;
             }
         }
+        // highest range last: allocation takes from the end of the last range
+        let pool = &mut *core::ptr::addr_of_mut!(POOL);
+        pool[..NPOOL].sort_unstable();
+        // map every byte of RAM (and the holes between ranges) into the high half
+        let ok = directmap_install(max_end, || { let f = BOOT_NEXT; BOOT_NEXT += 4096; f });
+        if !ok || BOOT_NEXT > BOOT_END { panic!("mm: cannot build the direct map (max physical address {:#x})", max_end); }
     }
 }
 
-/// `n` physically contiguous frames from the bump region (never freed; for DMA rings).
+/// `n` physically contiguous frames (never freed; for DMA rings), taken from the top of the highest range.
 pub fn alloc_frames_contig(n: u64) -> Option<u64> {
     unsafe {
-        if FRAME_NEXT + n * 4096 > FRAME_END { return None; }
-        let f = FRAME_NEXT;
-        FRAME_NEXT += n * 4096;
-        FRAMES_ALLOCATED += n;
-        core::ptr::write_bytes(f as *mut u8, 0, (n * 4096) as usize);
-        Some(f)
+        let mut k = NPOOL;
+        while k > 0 {
+            k -= 1;
+            let (s, e) = POOL[k];
+            if e - s >= n * 4096 {
+                let f = e - n * 4096;
+                POOL[k].1 = f;
+                FRAMES_ALLOCATED += n;
+                core::ptr::write_bytes(pptr::<u8>(f), 0, (n * 4096) as usize);
+                return Some(f);
+            }
+        }
+        None
     }
 }
 
@@ -87,39 +111,48 @@ pub fn alloc_frame() -> Option<u64> {
         let f;
         if FREE_FRAMES != 0 {
             f = FREE_FRAMES;
-            FREE_FRAMES = *(f as *const u64);
-        } else if FRAME_NEXT + 4096 <= FRAME_END {
-            f = FRAME_NEXT;
-            FRAME_NEXT += 4096;
+            FREE_FRAMES = *pptr::<u64>(f);
         } else {
-            return None;
+            let mut k = NPOOL;
+            let mut got = None;
+            while k > 0 {
+                k -= 1;
+                let (s, e) = POOL[k];
+                if e - s >= 4096 { POOL[k].1 = e - 4096; got = Some(e - 4096); break; }
+            }
+            f = got?;
         }
         FRAMES_ALLOCATED += 1;
         Some(f)
     }
 }
 
-/// Frames still available: untouched bump region + recycled frames on the free list.
+/// Frames still available: untouched pool ranges + recycled frames on the free list.
 pub fn frames_free() -> u64 {
     unsafe {
-        let mut n = (FRAME_END - FRAME_NEXT) / 4096;
+        let mut n: u64 = (0..NPOOL).map(|k| (POOL[k].1 - POOL[k].0) / 4096).sum();
         let mut c = FREE_FRAMES;
-        while c != 0 { n += 1; c = *(c as *const u64); }
+        while c != 0 { n += 1; c = *pptr::<u64>(c); }
         n
     }
 }
 
+/// Is `f` inside RAM that the kernel is allowed to treat as frames?
+pub fn frame_is_managed(f: u64) -> bool {
+    unsafe { (0..NREGIONS).any(|i| f >= REGIONS[i].0 && f + 4096 <= REGIONS[i].1) }
+}
+
 pub fn free_frame(f: u64) {
     unsafe {
-        if f % 4096 != 0 || f >= FRAME_NEXT {
+        if f % 4096 != 0 || !frame_is_managed(f) {
             panic!("frame: free of a frame that was never allocated: {:#x}", f);
         }
         let mut c = FREE_FRAMES;
         while c != 0 {
             if c == f { panic!("frame: double free of {:#x}", f); }
-            c = *(c as *const u64);
+            c = *pptr::<u64>(c);
         }
-        *(f as *mut u64) = FREE_FRAMES;
+        *pptr::<u64>(f) = FREE_FRAMES;
         FREE_FRAMES = f;
         FRAMES_ALLOCATED -= 1;
     }

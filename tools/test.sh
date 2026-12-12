@@ -54,12 +54,12 @@ if grep -q "ticks=0x" /tmp/rustos-keytest.log && grep -q "commands: help" /tmp/r
 tools/vgatest.sh > /tmp/rustos-vgatest.log 2>&1
 if grep -q "^\[BOOT\]" /tmp/rustos-vgatest.log && grep -q "^RUST OS v0.1.0" /tmp/rustos-vgatest.log && grep -q "^\[IDT\]\|^\[LONG\]" /tmp/rustos-vgatest.log; then echo "PASS vga"; else echo "FAIL vga (log: /tmp/rustos-vgatest.log)"; fail=1; fi
 
-# virtio-blk + persistence across boots
+# virtio-blk + persistence across boots (file counts include the shell's /home/.history)
 DISK=/tmp/rustos-test-disk.img; rm -f $DISK; dd if=/dev/zero of=$DISK bs=1M count=8 2>/dev/null
 export RUSTOS_DISK=$DISK
 check blk "blkinfo;;blktest" 1 0.8 "[BLK] virtio-blk: 16384 sectors" "[FS] loaded 0 file(s) from disk" "blktest: rw_ok=1 out_of_range_rejected=1"
-check persist1 "fg sh;;cd /home;;echo persisted > keep.txt;;seq 100 > nums.txt;;sync;;exit" 2 0.8 "synced 2 file(s)"
-check persist2 "cat home/keep.txt;;fg sh;;cat /home/nums.txt | wc;;exit" 2 0.8 "[FS] loaded 2 file(s) from disk" "persisted" "100 100 292"
+check persist1 "fg sh;;cd /home;;echo persisted > keep.txt;;seq 100 > nums.txt;;sync;;exit" 2 0.8 "synced 3 file(s)"
+check persist2 "cat home/keep.txt;;fg sh;;cat /home/nums.txt | wc;;exit" 2 0.8 "[FS] loaded 3 file(s) from disk" "persisted" "100 100 292"
 printf '\xff' | dd of=$DISK bs=1 seek=515 conv=notrunc 2>/dev/null
 check corrupt "cat home/keep.txt" 1 0.8 "[FS] disk load failed: checksum mismatch" "cat: no such file"
 unset RUSTOS_DISK; rm -f $DISK
@@ -67,7 +67,7 @@ check nodisk "sync;;blkinfo" 1 0.8 "[BLK] no virtio-blk device" "sync failed: no
 
 check dirs "fg sh;;mkdir home/a;;cd /home/a;;pwd;;echo hi > f1;;ls;;cd ..;;pwd;;cp a/f1 a/f2;;cat a/f2;;mv a/f2 g;;ls a;;ls;;rmdir a;;rm a/f1;;rmdir a;;ls;;cd /etc;;cat motd;;cd nosuch;;mkdir /etc/x;;echo no > /etc/motd;;echo no > /toplevel;;ls /;;cd /bin/..;;pwd;;cat ../etc/hello.txt;;exit" 3 0.7 "/home/a" "hi" "a/" "rmdir: failed" "Welcome to RustOS." "cd: no such directory" "mkdir: cannot create directory" "sh: cannot open /etc/motd" "state/" "tmp/" "hello from hello.txt"
 DISK=/tmp/rustos-test-disk2.img; rm -f $DISK; dd if=/dev/zero of=$DISK bs=1M count=8 2>/dev/null; export RUSTOS_DISK=$DISK
-check dirpersist1 "fg sh;;mkdir home/keep;;mkdir home/keep/sub;;echo deep > home/keep/sub/file;;echo scratch > tmp/gone;;sync;;exit" 2 0.8 "synced 3 file(s)"
+check dirpersist1 "fg sh;;mkdir home/keep;;mkdir home/keep/sub;;echo deep > home/keep/sub/file;;echo scratch > tmp/gone;;sync;;exit" 2 0.8 "synced 4 file(s)"
 check dirpersist2 "fg sh;;ls home/keep;;cat home/keep/sub/file;;ls tmp;;exit" 2 0.8 "sub/" "deep"
 unset RUSTOS_DISK; rm -f $DISK
 
@@ -167,6 +167,44 @@ fi
 if want soak; then
   tools/soak.sh 2 20 > /tmp/rustos-test-soak.log 2>&1 || fail=1
   grep -E "^(PASS|FAIL|SOAK)" /tmp/rustos-test-soak.log
+fi
+
+# shell feel: line editing, history, completion, quoting, variables, globbing, control operators, scripts
+UP=$(printf '\033[A'); LEFT=$(printf '\033[D'); TAB=$(printf '\t'); CU=$(printf '\025')
+check shellfeel "fg sh;;echo hello world;;x=42;;echo \$x \$?;;echo \"a  b\" 'c \$x';;$UP;;echo abcdef${LEFT}${LEFT}${LEFT}XYZ;;cat /etc/mo${TAB};;mkdir /tmp/g;;touch /tmp/g/a1;;touch /tmp/g/a2;;touch /tmp/g/b1;;echo /tmp/g/a*;;ls /tmp/g/b*;;nosuch || echo recovered;;echo a && echo b;;echo one ; echo two;;echo 'echo from script; x=7; echo x is \$x' > /tmp/s.sh;;sh /tmp/s.sh;;source /tmp/s.sh;;echo x=\$x;;history;;echo junk${CU}echo cleared;;exit" 4 0.7 "hello world" "42 0" "a  b c \$x" "abcXYZdef" "Welcome to RustOS." "/tmp/g/a1 /tmp/g/a2" "/tmp/g/b1" "sh: nosuch: not found" "recovered" "from script" "x is 7" "x=7" "echo 'echo from script; x=7; echo x is \$x' > /tmp/s.sh" "cleared"
+if want shellfeel; then
+  n=$(grep -c '^a  b c \$x$' /tmp/rustos-test-shellfeel.log)
+  if [ "$n" -ge 2 ]; then echo "PASS shellfeel-history (Up arrow recalled and re-ran the previous command: $n runs)"; else echo "FAIL shellfeel-history (only $n runs of the quoted echo)"; fail=1; fi
+  if grep -qx 'junk' /tmp/rustos-test-shellfeel.log; then echo "FAIL shellfeel-kill (Ctrl-U did not discard the typed text)"; fail=1; else echo "PASS shellfeel-kill (Ctrl-U discarded the line)"; fi
+fi
+check filters "fg sh;;seq 12 | tail -n 3;;seq 100 | grep 7 | head -n 4;;seq 5 | grep -v 3 | wc;;ls /bin | sort | head -n 3;;seq 20 | sort -n -r | head -n 2;;echo b > /tmp/u; echo a >> /tmp/u; echo a >> /tmp/u; sort /tmp/u | uniq -c;;echo teed | tee /tmp/t1;;cat /tmp/t1;;grep -i HELLO /etc/hello.txt;;exit" 4 0.8 "12" "37" "4 4 8" "badptr" "bump" "2 a" "1 b" "teed" "hello from hello.txt"
+# PS/2 arrow keys (extended scancodes) reach the shell as ANSI sequences
+if want keyboard; then
+  tools/keytest.sh f g spc s h ret e c h o spc a g a i n ret up ret > /dev/null 2>&1
+  c=$(grep -c '^again$' /tmp/rustos-keytest.log)
+  if [ "$c" -ge 2 ]; then echo "PASS keyboard-arrows (PS/2 Up recalled the last command: $c runs)"; else echo "FAIL keyboard-arrows ($c runs; log: /tmp/rustos-keytest.log)"; fail=1; fi
+fi
+
+# big RAM: frames above the old 1 GiB ceiling (2 GiB) and above the 4 GiB PCI hole (5 GiB), top-down allocation puts
+# user pages, page tables and DMA rings/buffers there from the very first allocation
+for M in 2048 5120; do
+  if want bigmem; then
+    BD=/tmp/rustos-test-bigdisk-$M.img; rm -f $BD; dd if=/dev/zero of=$BD bs=1M count=8 2>/dev/null
+    RUSTOS_MEM=$M RUSTOS_DISK=$BD check bigmem$M "mem;;frametest;;vec;;fg sh;;forktest;;memtest;;syserr;;stress 12;;echo big$M > /home/b;;ping 10.0.2.2;;poweroff" 14 1.2 "[MM] direct map:" "aligned_and_intact=1 distinct=1 counts_restored=1" "vec len=1000" "8 children, exit status sum=28" "256 KiB heap pattern OK" "syserr: 24/24 ok" "stress: no frame leak" "4/4 replies" "[POWER] synced"
+    RUSTOS_MEM=$M RUSTOS_DISK=$BD check bigmem$M-reboot "cat home/b;;mem" 2 0.8 "big$M" "[FS] loaded"
+    hi=$(grep -o 'highest=0x[0-9a-f]*' /tmp/rustos-test-bigmem$M.log | head -1 | sed 's/highest=0x//')
+    if [ ${#hi} -ge 8 ] && [ $((16#$hi)) -gt $((1<<30)) ]; then echo "PASS bigmem$M-above-1GiB (frames used at 0x$hi)"; else echo "FAIL bigmem$M-above-1GiB (highest frame 0x$hi is not above 1 GiB)"; fail=1; fi
+    if [ $M = 5120 ]; then
+      if [ ${#hi} -ge 9 ] && [ $((16#$hi)) -gt $((1<<32)) ]; then echo "PASS bigmem5120-above-4GiB (frames used at 0x$hi)"; else echo "FAIL bigmem5120-above-4GiB (highest frame 0x$hi)"; fail=1; fi
+    fi
+    rm -f $BD
+  fi
+done
+
+check wx "wxtext;;wxrodata;;wxheap;;wxstack;;ps;;mem" 2 1.2 "[MM] kernel W^X" "writing to kernel text" "writing to kernel rodata" "executing from the kernel heap" "executing from a kernel stack" "err=0x0000000000000003" "err=0x0000000000000011" "frames allocated="
+if want wx; then
+  n=$(grep -c "thread killed" /tmp/rustos-test-wx.log)
+  if [ "$n" = 4 ] && ! grep -q "HOLE" /tmp/rustos-test-wx.log; then echo "PASS wx-all-blocked (4 of 4 forbidden kernel accesses faulted, no HOLE)"; else echo "FAIL wx-all-blocked ($n kills; log: /tmp/rustos-test-wx.log)"; fail=1; fi
 fi
 
 check nomem "mem" 1 0.5 "heap used B="

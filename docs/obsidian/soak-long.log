@@ -1,0 +1,10 @@
+PASS soak boot 1/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=114112 last=114112 (growth/iter 0 B)
+PASS soak boot 2/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=114208 last=114208 (growth/iter 0 B)
+PASS soak boot 3/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=114432 last=114432 (growth/iter 0 B)
+PASS soak boot 4/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=114656 last=114656 (growth/iter 0 B)
+PASS soak boot 5/8 (43 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=114880 last=114880 (growth/iter 0 B)
+PASS soak boot 6/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=115104 last=115104 (growth/iter 0 B)
+PASS soak boot 7/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=115328 last=115328 (growth/iter 0 B)
+PASS soak boot 8/8 (42 s): stress: 60 iterations ok; frames free first=63986 last=63986; heap used first=115552 last=115552 (growth/iter 0 B)
+soak: 8 boots, 337 s total, final counter on disk checked by boot 8
+SOAK OK

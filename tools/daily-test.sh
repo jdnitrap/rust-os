@@ -7,7 +7,7 @@ chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"; fail=0
 ok() { echo "PASS daily:$1"; }
 bad() { echo "FAIL daily:$1 ($2)"; fail=1; }
 RB="python3 tools/rustos-build"
-PKGS='"sh", "ls", "cat", "echo", "touch", "mkdir", "cp", "mv", "rm", "ping", "ifconfig", "sync", "status", "uptime", "dmesg", "poweroff", "wc", "seq", "hello", "date"'
+PKGS='"sh", "ls", "grep", "sort", "cat", "echo", "touch", "mkdir", "cp", "mv", "rm", "ping", "ifconfig", "sync", "status", "uptime", "dmesg", "poweroff", "wc", "seq", "hello", "date"'
 mkcfg() { cat > /tmp/rustos-daily-$1.rustos <<C
 hostname = "$1"
 motd = "welcome to $1"
@@ -36,9 +36,10 @@ echo "$out" | grep -q "\[POWER\] synced" && ok "poweroff flushes /home to disk a
 
 # ---- roll back to generation 1: different system, same /home
 $RB rollback >/dev/null; tools/gen-iso.sh >/dev/null
-out=$(boot "cat /etc/hostname;;cat /home/note;;cat /home/proj/main;;echo second session >> /home/note;;poweroff" 5 1.2)
+out=$(boot "cat /etc/hostname;;cat /home/note;;cat /home/proj/main;;echo second session >> /home/note;;history;;poweroff" 5 1.2)
 echo "$out" | grep -q "^one" && ok "rollback boots generation 1 (hostname one)" || bad rollback "$(echo "$out" | head)"
 echo "$out" | grep -q "first session" && echo "$out" | grep -q "^code" && ok "/home survived the generation switch and a cold boot" || bad persist "$(echo "$out" | grep -E 'session|code|FS')"
+echo "$out" | grep -qE "^[0-9]+  echo first session > /home/note" && ok "shell history persisted across poweroff and a generation switch" || bad history "$(echo "$out" | grep -A6 history)"
 
 # ---- roll forward again; both writes are there
 $RB rollback 2 >/dev/null; tools/gen-iso.sh >/dev/null

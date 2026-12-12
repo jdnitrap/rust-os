@@ -1,0 +1,114 @@
+PASS boot
+PASS kernel
+PASS fs
+PASS sched
+PASS isolation
+PASS multi
+PASS usersh
+PASS redirect
+PASS pipes
+PASS kill
+PASS ctrlc2
+PASS ctrlc3
+PASS ctrlc3-frames (killed pipelines released every frame: frames left=63863 before and after)
+PASS ctrlc3-dead (no killed program is still running)
+PASS mm
+PASS kguard
+PASS userproofs
+PASS ud2
+PASS panic
+PASS timer (301 ticks in ~3 s)
+PASS keyboard
+PASS vga
+PASS blk
+PASS persist1
+PASS persist2
+PASS corrupt
+PASS nodisk
+PASS dirs
+PASS dirpersist1
+PASS dirpersist2
+PASS dfheap
+PASS dfframe
+PASS fork
+PASS signals
+PASS forkleak
+PASS forkleak-frames (frames left=63863 before and after 4 more forktest runs)
+PASS time+entropy (guest 1797048977 within host 1797048976..1797048989; ones=4083/8192)
+PASS nx_stack
+PASS nx_heap
+PASS nx_data
+PASS nx_ok
+PASS audit (TOTAL            4487      201          37        43)
+PASS net
+PASS tcp
+PASS dns
+PASS dns-real (guest: example.com -> 172.66.147.243, among host answers: 104.20.23.154 172.66.147.243)
+PASS capfd
+PASS nonet (graceful without a NIC)
+PASS httpd
+PASS httpd-from-host
+PASS gen:two generations listed
+PASS gen:boot menu lists both generations
+PASS gen:default boots generation 2 (beta, compat)
+PASS gen:generation 2 has its package set (wc, seq)
+PASS gen:motd comes from the config
+PASS gen:rollback boots generation 1 (alpha, strict)
+PASS gen:generation 1 lacks packages it never declared
+PASS gen:list marks the current generation
+PASS gen:verify: hashes match manifests
+PASS gen:generation files are read-only
+PASS gen:generation directories are read-only
+PASS gen:verify detects a tampered generation
+PASS gen:unknown package is rejected, no partial generation
+PASS gen:failed build left no generation behind
+PASS sec:compat profile selected from /etc/security
+PASS sec:compat: network available to programs by default
+PASS sec:caps cannot grow (setcaps is intersect-only)
+PASS sec:strict profile: default caps are fs,spawn,signal (no net, no sync)
+PASS sec:strict: network denied and audited
+PASS sec:denied syscall surfaces as an error to the program
+PASS sec:strict: ordinary file writes still work
+PASS sec:strict: persisting to disk needs the sync capability
+PASS sec:explicit grant (-c net) gives the shell network access
+PASS sec:capsh none: child lost the fs capability
+PASS sec:capsh none: touch failed
+PASS sec:captest: strict set is 14 (fs,spawn,signal); after dropping to fs, only fs works
+PASS sec:caps are enforced on already-open fds (write after dropping fs is denied)
+PASS sec:strict: the kernel log needs the log capability (dmesg denied + audited)
+PASS sec:status works without extra rights and shows generation + profile
+PASS sec:explicit grant (-c log): dmesg returns the retained kernel log
+PASS sec:no signal capability: cannot kill another process
+PASS observe
+PASS daily:boots straight into the login shell (init)
+PASS daily:generation 2 is the default (hostname two)
+PASS daily:motd from the configuration is shown at login
+PASS daily:init.caps granted net: ping works in strict
+PASS daily:status shows generation + strict profile
+PASS daily:strict: direct disk sync is not granted (background sync handles persistence)
+PASS daily:poweroff flushes /home to disk and exits
+PASS daily:rollback boots generation 1 (hostname one)
+PASS daily:/home survived the generation switch and a cold boot
+PASS daily:shell history persisted across poweroff and a generation switch
+PASS daily:roll forward: generation 2 sees data written under generation 1
+PASS daily:init respawns the shell when it exits
+PASS soak boot 1/2 (32 s): stress: 20 iterations ok; frames free first=63981 last=63981; heap used first=114112 last=114112 (growth/iter 0 B)
+PASS soak boot 2/2 (32 s): stress: 20 iterations ok; frames free first=63981 last=63981; heap used first=114208 last=114208 (growth/iter 0 B)
+SOAK OK
+PASS shellfeel
+PASS shellfeel-history (Up arrow recalled and re-ran the previous command: 2 runs)
+PASS shellfeel-kill (Ctrl-U discarded the line)
+PASS filters
+PASS keyboard-arrows (PS/2 Up recalled the last command: 2 runs)
+PASS bigmem2048
+PASS bigmem2048-reboot
+PASS bigmem2048-above-1GiB (frames used at 0x7ffc7000)
+PASS bigmem5120
+PASS bigmem5120-reboot
+PASS bigmem5120-above-1GiB (frames used at 0x17ffea000)
+PASS bigmem5120-above-4GiB (frames used at 0x17ffea000)
+PASS wx
+PASS wx-all-blocked (4 of 4 forbidden kernel accesses faulted, no HOLE)
+PASS nomem
+ALL PASS
+exit=0

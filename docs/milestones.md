@@ -94,7 +94,7 @@ HALT
 Free rein may finish these anytime (and may revisit). Keep [`VALIDATION.md`](VALIDATION.md) honest.
 
 - [x] Directories / real path walk (`mkdir`, `chdir`, …) — M7 *(Claude: suite green; confirm in VALIDATION)*
-- [ ] Higher-half kernel / usable RAM beyond 1 GiB identity map — M3
+- [x] Usable RAM beyond 1 GiB (high-half direct map, top-down frame pool) + kernel W^X — M3 *(done in QEMU; a true higher-half *link* of the kernel image is still open)*
 - [x] Heap double-free detection — M3 *(detects freeing already-free/out-of-heap memory; see VALIDATION)*
 - [ ] SMP-oriented locking (or keep single-CPU explicitly forever) — M4/M5
 - [x] `fork` + `exec` + exit status + real signals — M6 *(Claude: validated, see VALIDATION)*
@@ -214,7 +214,7 @@ Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (
 
 ## Verification Checklist
 1. **Compilation**: `tools/build.sh` (no warnings in kernel or user programs)
-2. **QEMU**: `tools/test.sh` — 96 checks, `ALL PASS` (audit gate runs recorded in VALIDATION.md)
+2. **QEMU**: `tools/test.sh` — 111 checks, `ALL PASS` (audit gate runs recorded in VALIDATION.md)
 3. **Serial output**: logs in `/tmp/rustos-test-*.log`
 4. **Git**: checkpoint commits when John authorizes; Grok pushes when asked (e.g. `8574022` on `origin/main`)
 5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`, `IMPROVEMENTS-OVER-LINUX.md`
