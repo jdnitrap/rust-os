@@ -1,0 +1,20 @@
+# RustOS machine configuration  (the configuration.nix *feeling*, without Nix)
+# `tools/rustos-build build` turns this file into an immutable generation (kernel + initrd + manifest).
+# The booted system never evaluates this file; it only sees the result (/etc/*, /bin/*).
+
+hostname         = "rustbox"
+motd             = "Welcome to RustOS. Generation built from configuration.rustos."
+security.default = "strict"            # strict | compat   (policy hook for M12; recorded in /etc/security)
+boot.menu_timeout = 2                  # seconds the GRUB generation menu waits (0 = boot default at once)
+
+# Programs placed in /bin (starter set). Omit a program and it does not exist in this generation.
+packages = [
+  "sh", "ls", "cat", "echo", "cp", "mv", "rm", "mkdir", "rmdir", "touch",
+  "wc", "upper", "seq", "ps", "kill", "date", "rand", "sync",
+  "ifconfig", "ping", "nslookup", "udpecho", "httpget", "httpd",
+  "hello", "count", "pid", "memtest",
+]
+
+# Extra files baked into the read-only system image (/etc/...). Keys are paths, values are file contents.
+[etc]
+"issue" = "RustOS \\r on \\l\n"

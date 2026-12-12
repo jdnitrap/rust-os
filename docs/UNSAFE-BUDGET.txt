@@ -1,0 +1,12 @@
+# Raised only with a written justification (docs/KERNEL-QUALITY.md); otherwise only ever lowered (IMPROVEMENTS §19).
+# History:
+#   2026-12-11  baseline 183 unsafe / 42 static mut / 2957 loc
+#   2026-12-11  checked user-memory API (usermem.rs): 169 unsafe
+#   2026-12-12  M10 networking (+~1050 loc: pci, virtio-net, IPv4/ICMP/UDP/DHCP, TCP): 192 unsafe, 52 static mut, ~4050 loc.
+#               Justification: a NIC driver needs volatile ring access (netdev.rs) and the stack keeps global tables behind
+#               one accessor each (net(), tcps()); everything else in net/tcp is safe Rust.
+#   2026-12-12  M12 capabilities + name interning: 53 static mut (the profile flag is an atomic, no unsafe; the one new global is the
+#               interned-program-name table in sched.rs), ~4300 loc incl. caps.rs.
+UNSAFE_MAX=200
+STATIC_MUT_MAX=53
+KERNEL_LOC_MAX=4400

@@ -42,6 +42,17 @@ pub const T_DEAD: u8 = 1;
 pub const T_REAPED: u8 = 2;
 pub const T_SLEEP: u8 = 3;
 
+/// One user page mapping owned by a process (frame is freed when the process is reaped).
+#[derive(Clone, Copy)]
+pub struct UMap { pub va: u64, pub frame: u64, pub rw: bool, pub exec: bool }
+
+impl UMap {
+    /// Page-table flags for this mapping.
+    pub fn flags(&self) -> u64 {
+        (if self.rw { F_USER_RW } else { F_USER_RO }) | (if self.exec { 0 } else { F_NX })
+    }
+}
+
 pub struct Task {
     pub rsp: u64,
     pub state: u8,
@@ -52,25 +63,38 @@ pub struct Task {
     pub arg: u64,
     pub cr3: u64,
     pub brk: u64,
+    pub caps: u32,
+    pub denied_logged: u32,
+    pub cwd: alloc::string::String,
     pub guard: u64,
     pub in_kernel: bool,
     pub killed: bool,
     pub fds: alloc::vec::Vec<Option<Fd>>,
-    pub uframes: alloc::vec::Vec<u64>,
+    pub umaps: alloc::vec::Vec<UMap>,
+    pub exit_code: u64,
+    pub parent: usize,
+    pub pending: u32,
+    pub handlers: [u64; 32],
+    pub restorer: u64,
     pub cmdline: alloc::string::String,
 }
 
 pub static mut TASKS: alloc::vec::Vec<Task> = alloc::vec::Vec::new();
 pub static mut CURRENT: usize = 0;
 pub static mut PREEMPT: bool = false;
-pub const STACK_SIZE: usize = 16 * 1024;
+pub const SIGINT: u32 = 2;
+pub const SIGKILL: u32 = 9;
+pub const SIGUSR1: u32 = 10;
+pub const SIGTERM: u32 = 15;
+pub const SIGCHLD: u32 = 17;
+const STACK_SIZE: usize = 16 * 1024;
 const GUARD: usize = 4096;
 
 pub fn sched_init() {
     unsafe {
         KERNEL_CR3 = current_root();
         let f = irq_save();
-        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp: 0, state: T_READY, name: "shell", stack: alloc::vec::Vec::new(), wake: 0, ktop: 0, arg: 0, cr3: 0, brk: 0, guard: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), uframes: alloc::vec::Vec::new(), cmdline: alloc::string::String::new() });
+        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp: 0, state: T_READY, name: "shell", stack: alloc::vec::Vec::new(), wake: 0, ktop: 0, arg: 0, cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, cwd: alloc::string::String::new(), guard: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: 0, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() });
         irq_restore(f);
     }
 }
@@ -91,7 +115,7 @@ pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize 
         for i in 0..6 { *w.add(i) = 0; }
         *w.add(3) = entry as u64;                         // r12 (pop order: r15 r14 r13 r12 rbp rbx)
         *w.add(6) = task_trampoline as u64;               // return address
-        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg, cr3: 0, brk: 0, in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), uframes: alloc::vec::Vec::new(), cmdline: alloc::string::String::new() });
+        (*core::ptr::addr_of_mut!(TASKS)).push(Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), umaps: alloc::vec::Vec::new(), exit_code: 0, parent: CURRENT, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() });
         let pid = (&*core::ptr::addr_of!(TASKS)).len() - 1;
         irq_restore(f);
         pid
@@ -144,9 +168,8 @@ pub fn yield_now() {
 pub extern "C" fn task_exit() {
     unsafe {
         let f = irq_save();
-        (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].state = T_DEAD;
+        mark_dead(CURRENT, None);
         irq_restore(f);
-        close_all_fds(CURRENT);
     }
     loop {
         yield_now();
@@ -210,14 +233,11 @@ pub fn wait_pid(pid: usize) -> bool {
         match st {
             None => return false,
             Some(T_DEAD) | Some(T_REAPED) => return true,
-            _ => { if cur_killed() { return false; } sleep_ticks(1) }
+            _ => { if cur_interrupted() { return false; } sleep_ticks(1) }
         }
     }
 }
 
-pub fn cur_killed() -> bool {
-    unsafe { (&*core::ptr::addr_of!(TASKS))[CURRENT].killed }
-}
 
 /// Kill user process `i`. If it is inside the kernel (syscall) it is flagged and exits at the next
 /// safe point; otherwise it is terminated immediately. Caller has IRQs off.
@@ -229,10 +249,10 @@ pub fn kill_task(i: usize) -> bool {
         if t.cr3 == 0 || t.state == T_DEAD || t.state == T_REAPED { return false; }
         if t.in_kernel {
             t.killed = true;
+            t.exit_code = 128 + 9;
             if t.state == T_SLEEP { t.state = T_READY; }
         } else {
-            t.state = T_DEAD;
-            close_all_fds(i);
+            mark_dead(i, Some(128 + 9));
             if i == CURRENT { RESCHED = true; }
         }
         true
@@ -246,9 +266,29 @@ pub fn ctrl_c() {
         let n = (&*core::ptr::addr_of!(TASKS)).len();
         for i in 0..n {
             let skip = (&*core::ptr::addr_of!(TASKS))[i].name == "sh";
-            if !skip { kill_task(i); }
+            if !skip { send_signal(i, SIGINT); }
         }
         RESCHED = true;
+    }
+}
+
+pub fn cur_cwd() -> alloc::string::String {
+    unsafe { (&*core::ptr::addr_of!(TASKS))[CURRENT].cwd.clone() }
+}
+
+/// Mark task `i` dead: record the exit code (keeps an already-set one if `code` is None), close its fds,
+/// and raise SIGCHLD in its parent. Caller has IRQs off.
+pub fn mark_dead(i: usize, code: Option<u64>) {
+    unsafe {
+        let tasks = &mut *core::ptr::addr_of_mut!(TASKS);
+        if tasks[i].state == T_DEAD || tasks[i].state == T_REAPED { return; }
+        tasks[i].state = T_DEAD;
+        if let Some(c) = code { tasks[i].exit_code = c; }
+        let parent = tasks[i].parent;
+        if parent != i && parent < tasks.len() && tasks[parent].state != T_DEAD && tasks[parent].state != T_REAPED {
+            tasks[parent].pending |= 1 << SIGCHLD;
+        }
+        close_all_fds(i);
     }
 }
 
@@ -263,4 +303,17 @@ pub extern "C" fn overflow_thread() {
     kprintln!("overflow thread: recursing until the guard page");
     let r = recurse(0);
     kprintln!("unreachable {}", r);
+}
+
+/// Program names live for the whole run; interning keeps repeated spawns from leaking a string each time.
+pub fn intern(name: &str) -> &'static str {
+    static mut NAMES: alloc::vec::Vec<&'static str> = alloc::vec::Vec::new();
+    let f = irq_save();
+    let names = unsafe { &mut *core::ptr::addr_of_mut!(NAMES) };
+    let r = match names.iter().find(|n| **n == name) {
+        Some(n) => *n,
+        None => { let n: &'static str = alloc::boxed::Box::leak(alloc::string::String::from(name).into_boxed_str()); names.push(n); n }
+    };
+    irq_restore(f);
+    r
 }

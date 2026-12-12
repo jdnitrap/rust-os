@@ -5,6 +5,7 @@
 > Current architecture: [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Run everything: `tools/test.sh` (26 scenarios).
 > Product philosophy (not a schedule): [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) — milestones = what/when; improvements = why/how.
 > Open gaps / under-planned questions: [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md).
+> **Strategy lock (John):** QEMU **daily-driver first**; defer real hardware / spare-PC USB (M8 metal) until QEMU use feels real. Free rein may still build VirtIO/QEMU stand-ins for later milestones.
 > Original text is preserved in git history (`git show 04e25c1:docs/milestones.md`).
 
 ## Status Summary
@@ -90,23 +91,42 @@ HALT
 
 ## Open work still inside M0–M7 (not a new milestone)
 
-Finish these before opening M8+. Free rein may target this list; do not invent GUI/desktop scope here.
+Free rein may finish these anytime (and may revisit). Keep [`VALIDATION.md`](VALIDATION.md) honest.
 
-- [ ] Directories / real path walk (`mkdir`, `chdir`, …) — M7
+- [x] Directories / real path walk (`mkdir`, `chdir`, …) — M7 *(Claude: suite green; confirm in VALIDATION)*
 - [ ] Higher-half kernel / usable RAM beyond 1 GiB identity map — M3
-- [ ] Heap double-free detection — M3
+- [x] Heap double-free detection — M3 *(detects freeing already-free/out-of-heap memory; see VALIDATION)*
 - [ ] SMP-oriented locking (or keep single-CPU explicitly forever) — M4/M5
-- [ ] `syscall`/`sysret`, real init process, `fork` — M6
+- [x] `fork` + `exec` + exit status + real signals — M6 *(Claude: validated, see VALIDATION)*
+- [ ] `syscall`/`sysret`, real init process — M6
 - [ ] Verify or remove `xtask` — M0
 - [ ] Keep `VALIDATION.md` in sync with every claim
 
-Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (**why/how** — secure OOTB, NixOS-like `configuration.*`-style generations with **Nix optional / guest Nix-free**, daily-driver goal, strict vs compat). This file is **what/when**. See **How this relates to milestones** in the improvements doc. Do not open M8+ from an improvement idea alone.
+### Kernel deepen backlog (priority bias toward daily-driver)
+
+Things that make it *feel* like a real kernel. Prefer this order under free rein; not all must finish before M8 USB experiments, but do not ignore them.
+
+| Pri | Item | Why | Home |
+|-----|------|-----|------|
+| 1 | **`fork` + richer process API + signals** (beyond Ctrl-C) | Unix completeness | M6 |
+| 2 | **Higher-half / real per-process address spaces** | Leave 1 GiB identity-map ceiling | M3 |
+| 3 | **Tiny device/driver model** | VirtIO (and later HW) plug in cleanly — not one-off hacks | M7→M9 |
+| 4 | **Entropy (`getrandom`) + better time** (RTC / CLOCK_*) | Crypto, ASLR, real timestamps | M3/M4 + later net |
+| 5 | **Mounts / multi-FS VFS** | Deepen VFS beyond single tmpfs+initrd story | M7 |
+| 6 | **IPC beyond pipes** (e.g. Unix sockets / shm) | When apps need it | M6/M7 |
+| 7 | **Framebuffer / KMS or VirtIO-GPU stub** | Path to GUI before M17/M18 | M17 prep |
+| 8 | **SMP / locking story** | Before multi-core hardware push | M4/M5 |
+| 9 | **Loopback / minimal net** | Already **M10**; Ethernet before Wi-Fi | M10 |
+
+Also see [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md) and [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md).
+
+Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (**why/how**). This file is **what/when**. John authorized free rein across M0–M19 + improvements toward daily-driver; still prove every claim; no commit/push without John.
 
 ---
 
-## Proposed milestones after M0–M7 (not active)
+## Proposed milestones after M0–M7 (M8–M19)
 
-> **Draft only.** Do not treat as in-progress until John opens them. Long-term product goal: bootable **RustOS daily-driver** (spare machine first, then primary). Evidence bar stays the same: build + test/proof + honest docs.
+> Long-term product goal: bootable **RustOS daily-driver** (spare machine first, then primary). John allowed free rein to work these; still require build + test/proof + honest docs per chunk. Prefer finishing high-pri kernel deepen items when they unblock quality.
 
 | Milestone | Name | Goal | “Done” looks like |
 |-----------|------|------|-------------------|
@@ -138,19 +158,19 @@ Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (
 
 #### M10: Minimal networking
 **Goal**: talk to the LAN (**Ethernet first**; Wi-Fi is **M16**).  
-- [ ] NIC bring-up + IP (static or DHCP)  
-- [ ] One useful use (ping, or debug channel to the build machine)  
+- [x] NIC bring-up + IP (virtio-net + DHCP) — *QEMU only; see VALIDATION.md M10 section*  
+- [x] ping, UDP, DNS, TCP client + server (HTTP) — *QEMU user-net; not yet on real hardware*  
 
 #### M11: System generations
 **Goal**: NixOS-*feeling* updates without requiring Nix in the guest.  
-- [ ] Classical `configuration.*`-style machine config  
-- [ ] Build immutable generations; boot menu; rollback  
-- [ ] Host Nix optional; custom `rustos-build` allowed  
+- [x] Classical `configuration.*`-style machine config (`configuration.rustos`) — *docs/GENERATIONS.md*  
+- [x] Build immutable generations; boot menu; rollback — *QEMU/ISO only; not yet on a real disk*  
+- [x] Host Nix optional; custom `rustos-build` allowed (Python host tool today)  
 
 #### M12: Secure OOTB + compat
 **Goal**: secure defaults without blocking eventual daily use.  
-- [ ] `security.default = "strict"` (deny-by-default / capabilities)  
-- [ ] `security.default = "compat"` for app-friendlier daily driver  
+- [x] `security.default = "strict"` (deny-by-default / capabilities) — *docs/SECURITY-PROFILES.md*  
+- [x] `security.default = "compat"` for app-friendlier daily driver  
 
 #### M13: Spare daily driver
 **Goal**: RustOS as the everyday OS on a **spare** machine.  
@@ -194,8 +214,8 @@ Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (
 
 ## Verification Checklist
 1. **Compilation**: `tools/build.sh` (no warnings in kernel or user programs)
-2. **QEMU**: `tools/test.sh` — scenarios `ALL PASS`
+2. **QEMU**: `tools/test.sh` — 77 checks, `ALL PASS` (audit gate run recorded in VALIDATION.md)
 3. **Serial output**: logs in `/tmp/rustos-test-*.log`
 4. **Git**: checkpoint commits when John authorizes; Grok pushes when asked (e.g. `8574022` on `origin/main`)
 5. **Documentation**: this file, `VALIDATION.md`, `RUSTOS-STATE.md`, `IMPROVEMENTS-OVER-LINUX.md`
-6. **Post–M7**: do not start M8+ until John opens that milestone after M0–M7 open list is firm enough
+6. **Post–M7**: M8–M19 allowed under John's free rein; still prove claims; prefer kernel deepen backlog priorities; no commit/push without John

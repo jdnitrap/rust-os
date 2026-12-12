@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""rustos-build: declarative system generations for RustOS (host tool; the guest never needs Nix or this tool).
+
+  rustos-build build [configuration.rustos]   create generation N+1 from the config + the last kernel/user build
+  rustos-build list                           show generations (current marked)
+  rustos-build rollback [N]                   make N (default: previous) the default boot entry
+  rustos-build verify [N]                     re-hash generation files against their manifest
+  rustos-build grub                           (re)write the GRUB config for all generations (+ ISO staging tree)
+
+State lives in $RUSTOS_STATE (default: <build dir>/system):  generations/N/{kernel,initrd.tar,manifest.json}, current
+Generations are immutable: files are made read-only and an existing generation is never rewritten.
+"""
+import hashlib, io, json, os, re, shutil, stat, sys, tarfile, time
+
+BUILD = os.environ.get("RUSTOS_BUILD", "/home/John/rust-os-build")
+STATE = os.environ.get("RUSTOS_STATE", os.path.join(BUILD, "system"))
+KERNEL = os.environ.get("RUSTOS_KERNEL", os.path.join(BUILD, "target/x86_64-unknown-none/release/kernel"))
+BINDIR = os.environ.get("RUSTOS_BINDIR", os.path.join(BUILD, "out/stage/bin"))
+ETCSRC = os.environ.get("RUSTOS_ETCSRC", os.path.join(BUILD, "initrd/etc"))
+GENS = os.path.join(STATE, "generations")
+
+def die(msg):
+    print("rustos-build: " + msg, file=sys.stderr); sys.exit(1)
+
+def parse_config(path):
+    """Tiny TOML subset: key = "str" | int | ["list"], dotted keys, one [etc] table of "path" = "contents"."""
+    cfg = {"etc": {}}
+    section = None
+    text = open(path).read()
+    # join multi-line lists
+    text = re.sub(r"\[\s*\n((?:[^\]\n]*\n)*?)\s*\]", lambda m: "[" + m.group(1).replace("\n", " ") + "]", text)
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip() if not raw.strip().startswith('"') else raw.strip()
+        if not line: continue
+        if line == "[etc]": section = "etc"; continue
+        m = re.match(r'^("?)([^"=]+?)\1\s*=\s*(.+)$', line)
+        if not m: die("cannot parse line: " + raw)
+        key, val = m.group(2).strip(), m.group(3).strip()
+        val = val.split(" #", 1)[0].strip() if not val.startswith('"') else val
+        if val.startswith("["): v = re.findall(r'"([^"]*)"', val)
+        elif val.startswith('"'):
+            v = bytes(val[1:val.rindex('"')], "utf-8").decode("unicode_escape")
+        else: v = int(val)
+        if section == "etc": cfg["etc"][key] = v
+        else: cfg[key] = v
+    return cfg
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""): h.update(chunk)
+    return h.hexdigest()
+
+def gens():
+    if not os.path.isdir(GENS): return []
+    return sorted(int(d) for d in os.listdir(GENS) if d.isdigit())
+
+def current():
+    p = os.path.join(STATE, "current")
+    return int(open(p).read().strip()) if os.path.exists(p) else None
+
+def add_file(tar, name, data, mode=0o644):
+    ti = tarfile.TarInfo(name); ti.size = len(data); ti.mode = mode; ti.mtime = 0
+    tar.addfile(ti, io.BytesIO(data))
+
+def build(cfgpath):
+    cfg = parse_config(cfgpath)
+    for need in ("hostname", "packages"):
+        if need not in cfg: die("configuration is missing '%s'" % need)
+    if not os.path.exists(KERNEL): die("kernel not built: " + KERNEL)
+    n = (gens() or [0])[-1] + 1
+    gdir = os.path.join(GENS, str(n))
+    if os.path.exists(gdir): die("generation %d already exists (generations are immutable)" % n)
+    os.makedirs(gdir)
+    # --- initrd.tar: /bin from selected packages, /etc from the repo defaults + generated files
+    buf = io.BytesIO()
+    missing = []
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for pkg in cfg["packages"]:
+            p = os.path.join(BINDIR, pkg)
+            if not os.path.exists(p): missing.append(pkg); continue
+            add_file(tar, "bin/" + pkg, open(p, "rb").read(), 0o755)
+        if missing:
+            shutil.rmtree(gdir); die("unknown packages (not built): " + ", ".join(missing))
+        etc = {}
+        if os.path.isdir(ETCSRC):
+            for f in sorted(os.listdir(ETCSRC)): etc[f] = open(os.path.join(ETCSRC, f), "rb").read()
+        etc["motd"] = (cfg.get("motd", "Welcome to RustOS.") + "\n").encode()
+        etc["hostname"] = (cfg["hostname"] + "\n").encode()
+        etc["generation"] = ("%d\n" % n).encode()
+        etc["security"] = (cfg.get("security.default", "strict") + "\n").encode()
+        for k, v in cfg["etc"].items(): etc[k] = v.encode()
+        for name in sorted(etc): add_file(tar, "etc/" + name, etc[name])
+    open(os.path.join(gdir, "initrd.tar"), "wb").write(buf.getvalue())
+    shutil.copy(KERNEL, os.path.join(gdir, "kernel"))
+    manifest = {
+        "generation": n, "built": int(time.time()), "config": open(cfgpath).read(),
+        "hostname": cfg["hostname"], "security": cfg.get("security.default", "strict"),
+        "packages": cfg["packages"], "menu_timeout": cfg.get("boot.menu_timeout", 2),
+        "sha256": {"kernel": sha(os.path.join(gdir, "kernel")), "initrd.tar": sha(os.path.join(gdir, "initrd.tar"))},
+    }
+    open(os.path.join(gdir, "manifest.json"), "w").write(json.dumps(manifest, indent=1))
+    for f in os.listdir(gdir): os.chmod(os.path.join(gdir, f), 0o444)   # immutable
+    os.chmod(gdir, 0o555)
+    open(os.path.join(STATE, "current"), "w").write(str(n))
+    write_grub()
+    print("generation %d built (hostname=%s, %d packages, security=%s); now the default" % (n, cfg["hostname"], len(cfg["packages"]), manifest["security"]))
+
+def verify(only=None):
+    ok = True
+    for n in ([only] if only else gens()):
+        m = json.load(open(os.path.join(GENS, str(n), "manifest.json")))
+        for f, h in m["sha256"].items():
+            if sha(os.path.join(GENS, str(n), f)) != h:
+                print("generation %d: %s HASH MISMATCH" % (n, f)); ok = False
+    print("verify: " + ("all generations match their manifests" if ok else "FAILED"))
+    return ok
+
+def write_grub():
+    """ISO staging tree: <STATE>/iso/boot/{gen/N/..., grub/grub.cfg}; default entry = current."""
+    cur = current()
+    iso = os.path.join(STATE, "iso")
+    shutil.rmtree(iso, ignore_errors=True)
+    for n in gens():
+        d = os.path.join(iso, "boot", "gen", str(n)); os.makedirs(d)
+        shutil.copy(os.path.join(GENS, str(n), "kernel"), d)
+        shutil.copy(os.path.join(GENS, str(n), "initrd.tar"), d)
+    os.makedirs(os.path.join(iso, "boot", "grub"))
+    entries = []
+    order = sorted(gens(), reverse=True)
+    timeout = 2
+    for i, n in enumerate(order):
+        m = json.load(open(os.path.join(GENS, str(n), "manifest.json")))
+        if n == cur: timeout = m.get("menu_timeout", 2)
+        title = "RustOS generation %d (%s)%s" % (n, m["hostname"], "  [default]" if n == cur else "")
+        entries.append('menuentry "%s" {\n    multiboot /boot/gen/%d/kernel gen=%d\n    module /boot/gen/%d/initrd.tar\n    boot\n}\n' % (title, n, n, n))
+    default = order.index(cur) if cur in order else 0
+    cfg = "set timeout=%s\nset default=%d\n\n%s" % (timeout, default, "\n".join(entries))
+    open(os.path.join(iso, "boot", "grub", "grub.cfg"), "w").write(cfg)
+
+def main():
+    a = sys.argv[1:]
+    os.makedirs(STATE, exist_ok=True)
+    cmd = a[0] if a else "list"
+    if cmd == "build":
+        build(a[1] if len(a) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "configuration.rustos"))
+    elif cmd == "list":
+        cur = current()
+        for n in gens():
+            m = json.load(open(os.path.join(GENS, str(n), "manifest.json")))
+            print("%s generation %d  hostname=%s security=%s packages=%d built=%s" % ("*" if n == cur else " ", n, m["hostname"], m["security"], len(m["packages"]), time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(m["built"]))))
+        if not gens(): print("(no generations)")
+    elif cmd == "rollback":
+        g = gens(); cur = current()
+        if len(g) < 2 and len(a) < 2: die("nothing to roll back to")
+        target = int(a[1]) if len(a) > 1 else max([x for x in g if x < cur], default=None)
+        if target is None or target not in g: die("no such generation")
+        open(os.path.join(STATE, "current"), "w").write(str(target))
+        write_grub()
+        print("default boot entry is now generation %d (generation %s is kept)" % (target, cur))
+    elif cmd == "verify":
+        sys.exit(0 if verify(int(a[1]) if len(a) > 1 else None) else 1)
+    elif cmd == "grub":
+        write_grub(); print("grub config + staging tree written to " + os.path.join(STATE, "iso"))
+    else:
+        print(__doc__); sys.exit(2)
+
+if __name__ == "__main__":
+    main()

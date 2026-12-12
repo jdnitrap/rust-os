@@ -60,6 +60,8 @@ pub fn mm_init() {
                 let heap_end = heap_start + HEAP_SIZE as u64;
                 if heap_end <= e {
                     HEAP.add_free(heap_start as usize, HEAP_SIZE);
+                    HEAP_LO = heap_start as usize;
+                    HEAP_HI = heap_end as usize;
                     FRAME_NEXT = heap_end;
                     FRAME_END = e;
                 }
@@ -99,6 +101,14 @@ pub fn alloc_frame() -> Option<u64> {
 
 pub fn free_frame(f: u64) {
     unsafe {
+        if f % 4096 != 0 || f >= FRAME_NEXT {
+            panic!("frame: free of a frame that was never allocated: {:#x}", f);
+        }
+        let mut c = FREE_FRAMES;
+        while c != 0 {
+            if c == f { panic!("frame: double free of {:#x}", f); }
+            c = *(c as *const u64);
+        }
         *(f as *mut u64) = FREE_FRAMES;
         FREE_FRAMES = f;
         FRAMES_ALLOCATED -= 1;
@@ -118,12 +128,21 @@ pub struct Heap {
 
 impl Heap {
     unsafe fn add_free(&mut self, addr: usize, size: usize) {
+        if HEAP_HI != 0 && (addr < HEAP_LO || addr + size > HEAP_HI || addr % 16 != 0) {
+            panic!("heap: free of pointer outside the heap: {:#x} (+{})", addr, size);
+        }
         let node = addr as *mut Node;
         let mut prev: *mut Node = core::ptr::null_mut();
         let mut cur = self.head;
         while !cur.is_null() && (cur as usize) < addr {
             prev = cur;
             cur = (*cur).next;
+        }
+        // double free / overlap: the block must not intersect an existing free block
+        if (!prev.is_null() && prev as usize + (*prev).size > addr)
+            || (!cur.is_null() && addr + size > cur as usize)
+        {
+            panic!("heap: double free or overlapping free at {:#x} (+{})", addr, size);
         }
         (*node).size = size;
         (*node).next = cur;
@@ -145,6 +164,8 @@ pub struct KernelAlloc;
 
 pub static mut HEAP: Heap = Heap { head: core::ptr::null_mut() };
 pub static mut HEAP_USED: usize = 0;
+pub static mut HEAP_LO: usize = 0;
+pub static mut HEAP_HI: usize = 0;
 
 unsafe impl core::alloc::GlobalAlloc for KernelAlloc {
     unsafe fn alloc(&self, l: core::alloc::Layout) -> *mut u8 {

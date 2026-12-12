@@ -4,7 +4,8 @@ Linux wins at **breadth** (drivers, apps, hardware). RustOS can win at **chosen 
 
 Primary thesis (draft):
 
-> **RustOS: the smallest auditable Unix-like kernel in safe Rust, with least-privilege by default and proof for every milestone.**
+> **RustOS: a way better OS than Linux on purpose — not a Linux clone. The kernel itself must also be better than the Linux kernel on chosen dimensions.** Smallest auditable Unix-*inspired* kernel in safe Rust; least-privilege by default; saner layout than FHS; declarative generations; proof for every milestone. Borrow good Unix ideas; refuse Linux historical baggage.
+
 
 **Long-term product goal (John):** a **bootable RustOS daily-driver setup** (real machine boots, usable day-to-day), not only a QEMU teaching demo. Near-term still: firm/validate/review **M0–M7** in QEMU; then disk/USB boot; then spare-machine soak; then daily-driver via **compat** profile + declarative generations. Do not skip hardening for desktop scope.
 
@@ -75,12 +76,16 @@ Claude may read this file for direction while finishing the **M0–M7 open list*
 - Every milestone has QEMU / serial proof; no “complete” without logs.
 - **Better than Linux at:** engineering culture for a small OS (not raw runtime features).
 
-## 6. Filesystem *policy*, not “beat ext4”
+## 6. Filesystem *policy* — improve the root tree, do not clone Linux FHS
+
+John’s intent: keep a **simple rooted tree** people can understand (`/`, programs, config, scratch, home later) — **not** a Linux **FHS clone** (`/usr` vs `/usr/local` vs `/var` vs `/lib` history).
 
 - Tiny VFS with strong invariants.
-- Clear `/` layout with fewer historical accidents (Unix-like tree is fine; policy can be stricter).
-- Optional: no setuid, no world-writable surprises.
-- **Better than Linux at:** a saner small FS *story*, not throughput or compatibility.
+- **Deliberately smaller / clearer layout** than Linux FHS: fewer overlapping directories, fewer “historical accident” paths, documented purpose for every top-level name RustOS ships.
+- Policy can be stricter than Linux: e.g. RO system image, explicit writable mounts, no setuid, no world-writable surprises.
+- Initrd/defaults should match that RustOS layout (not “copy Debian’s tree”).
+- **Better than Linux at:** a saner small FS *story* and layout — **not** throughput, compatibility, or FHS compliance.
+
 
 ## 7. Reliability and operations
 
@@ -278,4 +283,4 @@ configuration.*          # nix-style or other syntax
 
 **Safety · auditable size · least privilege · secure OOTB · tiny ABI · reproducible builds · NixOS-like `configuration.nix` · proof-backed milestones · observability · deterministic tests.**
 
-Updated: 2026-12-11 (Grok; added “How this relates to milestones”; cross-link with milestones.md).
+Updated: 2026-12-11 (Grok; kernel bar: better than Linux kernel on chosen dimensions).

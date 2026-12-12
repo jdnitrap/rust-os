@@ -38,7 +38,7 @@ pub fn run_command(line: &[u8]) {
     let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
     match cmd {
         b"" => {}
-        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls cat rm run fg sync blkinfo blktest panic ud2 stackov heaptest frametest crash nullderef unmap halt"),
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov heaptest frametest crash nullderef unmap halt"),
         b"mem" => {
             unsafe {
                 for i in 0..NREGIONS {
@@ -101,6 +101,37 @@ pub fn run_command(line: &[u8]) {
             com1_write_string("spawned A B C\n");
         }
         b"yield" => yield_now(),
+        b"caps" => kprintln!("profile: {}  default caps: {}", if is_strict() { "strict" } else { "compat" }, caps_string(default_caps())),
+        b"ifconfig" => kprintln!("{}", netinfo_string()),
+        b"ping" => {
+            let mut ip = [0u8; 4];
+            for (i, part) in arg_s.split('.').take(4).enumerate() { ip[i] = part.trim().parse().unwrap_or(0); }
+            match ping(ip, 200) {
+                Some(t) => kprintln!("reply from {}: time={} ms", arg_s, t * 10),
+                None => kprintln!("ping {}: no reply", arg_s),
+            }
+        }
+        b"lspci" => pci_dump(),
+        b"date" => {
+            let t = unix_time();
+            let (y, mo, d, h, mi, se) = civil_from_unix(t);
+            kprintln!("{} {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", t, y, mo, d, h, mi, se);
+        }
+        b"random" => { kprintln!("{:016x}{:016x}", random_u64(), random_u64()); }
+        b"doublefree" => unsafe {
+            let l = core::alloc::Layout::new::<[u8; 64]>();
+            let p = core::hint::black_box(alloc::alloc::alloc(l));
+            core::ptr::write_volatile(p, 1);
+            alloc::alloc::dealloc(p, l);
+            kprintln!("freed once, freeing again...");
+            alloc::alloc::dealloc(p, l);
+        },
+        b"doubleframe" => {
+            let f = alloc_frame().unwrap();
+            free_frame(f);
+            kprintln!("freed once, freeing again...");
+            free_frame(f);
+        }
         b"sync" => match disk_sync() {
             Ok(n) => kprintln!("synced {} file(s) to disk", n),
             Err(e) => kprintln!("sync failed: {}", e),
@@ -115,39 +146,41 @@ pub fn run_command(line: &[u8]) {
         b"heaptest" => heaptest(),
         b"frametest" => frametest(),
         b"ls" => {
-            for (n, sz) in vfs_list() {
-                com1_write_string(&n);
-                com1_write_string("  ");
-                com1_write_dec(sz as u64);
-                com1_write_string(" bytes\n");
+            let p = normalize("", arg_s);
+            if !is_dir(&p) { kprintln!("ls: not a directory"); }
+            for (n, d, sz) in list_dir(&p) {
+                if d { kprintln!("{}/", n); } else { kprintln!("{}  {} bytes", n, sz); }
             }
         }
-        b"cat" => match vfs_read_all(arg_s) {
+        b"mkdir" => { if !vfs_mkdir(&normalize("", arg_s)) { kprintln!("mkdir: failed"); } }
+        b"cat" => match vfs_read_all(&normalize("", arg_s)) {
             Some(d) => { for &c in &d { com1_write_byte(c); } }
             None => com1_write_string("cat: no such file\n"),
         },
         b"rm" => {
-            if !vfs_unlink(arg_s) { com1_write_string("rm: no such tmpfs file\n"); }
+            if !vfs_unlink(&normalize("", arg_s)) { com1_write_string("rm: no such tmpfs file\n"); }
         }
         b"fg" => {
+            let (caps, arg_s) = split_caps(arg_s);
             let (prog, rest) = match arg_s.find(' ') { Some(i) => (&arg_s[..i], arg_s[i + 1..].trim()), None => (arg_s, "") };
             let path = alloc::format!("bin/{}", prog);
             match fs_find(&path) {
                 Some(d) => {
-                    let name: &'static str = alloc::boxed::Box::leak(alloc::string::String::from(prog).into_boxed_str());
-                    let pid = exec(name, d, rest);
+                    let name: &'static str = intern(prog);
+                    let pid = exec_with(name, d, rest, default_fds(), alloc::string::String::new(), caps);
                     wait_pid(pid);
                 }
                 None => com1_write_string("fg: no such program (try: ls)\n"),
             }
         }
         b"run" => {
+            let (caps, arg_s) = split_caps(arg_s);
             let (prog, rest) = match arg_s.find(' ') { Some(i) => (&arg_s[..i], arg_s[i + 1..].trim()), None => (arg_s, "") };
             let path = alloc::format!("bin/{}", prog);
             match fs_find(&path) {
                 Some(d) => {
-                    let name: &'static str = alloc::boxed::Box::leak(alloc::string::String::from(prog).into_boxed_str());
-                    exec(name, d, rest);
+                    let name: &'static str = intern(prog);
+                    exec_with(name, d, rest, default_fds(), alloc::string::String::new(), caps);
                 }
                 None => com1_write_string("run: no such program (try: ls)
 "),
@@ -280,4 +313,16 @@ fn blktest() {
     let mut r = [0u8; 512];
     let oob = blk_read(blk_sectors(), &mut r);
     kprintln!("blktest: rw_ok={} out_of_range_rejected={}", ok as u8, (!oob) as u8);
+}
+
+/// Optional leading "-c net,fs,..." on `fg`/`run`: returns (caps, rest of the command).
+fn split_caps(arg: &str) -> (u32, &str) {
+    if let Some(r) = arg.strip_prefix("-c ") {
+        let r = r.trim_start();
+        let (list, rest) = match r.find(' ') { Some(i) => (&r[..i], r[i + 1..].trim_start()), None => (r, "") };
+        if let Some(m) = parse_caps(list) { return (m, rest); }
+        kprintln!("unknown capability list '{}' (use net,fs,spawn,signal,sync,all,none)", list);
+        return (0, rest);
+    }
+    (default_caps(), arg)
 }

@@ -7,6 +7,11 @@ This is not a milestone list. Schedule stays in [`milestones.md`](milestones.md)
 
 ## Already thought through (baseline)
 
+## Strategy lock (John)
+
+**QEMU daily-driver first.** Defer real hardware / spare-PC USB bring-up until the OS feels usable day-to-day under QEMU (shell, FS/dirs/persist, processes, enough net via VirtIO, trusted tests). Then M8 metal. Avoid disk wipe risk until that bar is met.
+
+
 - Kernel ladder **M0–M7** + proposed **M8–M19**
 - Improvements / “better than Linux” + daily-driver product goal
 - NixOS-*feeling* `configuration.*`-style generations with **Nix optional / guest Nix-free**
@@ -71,3 +76,8 @@ These are **not forgotten** — they are hard and correctly late:
 ---
 
 Updated: 2026-12-11 (Grok; from discussion with John).
+
+
+## Root tree layout (John)
+
+RustOS uses a **simple rooted directory tree** for clarity. Goal is to **improve on Linux’s FHS mess**, not to clone `/usr`/`/var`/`/lib` history. Define a small documented top-level set (programs, config, scratch, data) when packing initrd/defaults; revisit under VFS mounts / RO root work.

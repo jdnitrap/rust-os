@@ -22,6 +22,8 @@ turns on paging, loads a 64-bit GDT and far-jumps to long mode. Verified with th
 | `user.rs` | ELF64 loader, ring-3 entry, syscall dispatcher |
 | `fs.rs`, `vfs.rs` | read-only ustar initrd (GRUB module) + writable tmpfs overlay, fd table (`Fd`), pipes |
 | `virtio.rs` | PCI config scan + legacy virtio-blk driver (polled); `vfs.rs` adds `disk_sync`/`disk_load` (tmpfs snapshot) |
+| `signals.rs`, `usermem.rs`, `time.rs` | signal delivery/sigreturn; the only code touching user memory; RTC time + entropy pool |
+| `pci.rs`, `netdev.rs`, `net.rs`, `tcp.rs` | PCI bus-0 enumeration; virtio-net driver; Ethernet/ARP/IPv4/ICMP/UDP/DHCP stack; TCP (fds: `Fd::Tcp`/`Fd::Udp`) |
 | `console.rs`, `kbd.rs` | COM1 + VGA text console (scrolling), PS/2 keyboard (set 1, Shift) |
 | `shell.rs` | kernel debug shell (`help` lists commands) |
 
@@ -32,7 +34,7 @@ User programs live in `user/*.rs` (Rust, `no_std`, linked at 0x4000_0000 by `use
 | nr | name | args |
 |---|---|---|
 | 1 | write_console | ptr, len (raw console, bypasses fds) |
-| 2 | exit | |
+| 2 | exit | status |
 | 3 | sleep | ticks (10 ms) |
 | 4 | ticks | |
 | 5 | yield | |
@@ -41,7 +43,7 @@ User programs live in `user/*.rs` (Rust, `no_std`, linked at 0x4000_0000 by `use
 | 8 | getpid | |
 | 9 | sbrk | n → old break (16 MiB cap) |
 | 10 | spawn | name ptr/len, args ptr/len → pid (console stdio) |
-| 11 | wait | pid |
+| 11 | wait | pid → exit status |
 | 12 | getchar | blocking console byte |
 | 13 | readdir | index, buf, cap → name length |
 | 14 | spawn2 | name, args, stdio = stdin\|stdout<<16 (0xffff = inherit) |
@@ -49,14 +51,44 @@ User programs live in `user/*.rs` (Rust, `no_std`, linked at 0x4000_0000 by `use
 | 21 | close | fd |
 | 22/23 | read/write | fd, buf, len (0 = EOF) |
 | 24 | pipe | ptr to `[u32;2]` |
-| 15 | kill | pid (flags a process inside a syscall, terminates others at once) |
+| 15 | kill | pid, sig (0 = SIGKILL); signals to self allowed |
+| 18 | fork | → child pid (0 in the child) |
+| 19 | exec | name, len, args, len (replaces the process image; returns only on failure) |
+| 27/28/31 | mkdir / chdir / rmdir | path, len |
+| 29 | getcwd | buf, cap |
+| 30 | readdir2 | path, len, index, buf, cap → `"d\|f size name"` |
+| 32 | signal | sig, handler (0 default, 1 ignore, else user fn), restorer |
+| 33 | sigreturn | (called by the restorer; restores the saved trap frame) |
 | 16 | taskinfo | index, buf, cap → `"pid name state"` line |
 | 17 | sync | flush tmpfs to the virtio disk → file count |
+| 40 | getrandom | buf, len |
+| 41 | time | → Unix seconds (UTC) |
+| 50 | netinfo | buf, cap → `mac=.. ip=.. mask=.. gw=.. dns=.. up\|down` |
+| 51 | udp_socket | port (0 = ephemeral) → fd |
+| 52 | sendto | fd, ip (be u32), port, buf, len |
+| 53 | recvfrom | fd, buf, cap, timeout ticks, src ptr → len |
+| 54 | ping | ip, timeout → rtt ticks |
+| 55 | tcp_connect | ip, port → fd (read/write/close are the normal fd calls) |
+| 56 | tcp_listen | port → fd |
+| 57 | tcp_accept | listener fd, timeout, peer ptr → fd |
 | 26 | unlink | path, len (tmpfs only) |
 
 User pointers are validated page-by-page (`is_user`) before the kernel touches them.
 
-## Process control (kill / Ctrl-C)
+## Process model (fork, exec, signals)
+- Every entry from ring 3 saves a full `TrapFrame` (idt.rs `isr_common`, one path for exceptions, IRQs and `int 0x80`).
+- `fork` copies all user pages; the child resumes from a copy of the parent's trap frame with `rax = 0`. `exec` swaps in a new address space.
+- Signals: per-process pending mask + handler table; delivery happens just before returning to ring 3 (syscall exit, timer IRQ);
+  a handler runs on the user stack above a saved `TrapFrame`, and its restorer calls `sigreturn`. Blocking syscalls return early when an unignored signal arrives.
+- Ctrl-C now sends SIGINT (default action: terminate, status 130) to every process except shells named `sh`.
+
+## Kernel quality
+Budgets and invariants: `docs/KERNEL-QUALITY.md` (`tools/audit.sh`, `docs/UNSAFE-BUDGET.txt`); NX enforced for user pages.
+
+## Filesystem layout
+See `docs/LAYOUT.md` (not an FHS clone): `/bin` `/etc` read-only; `/home` `/state` persisted; `/tmp` scratch.
+
+## Process control (kill / Ctrl-C), original design notes
 - Serial RX is interrupt driven (IRQ4 → ring buffer); Ctrl-C (0x03 on serial, or Ctrl+C on the PS/2 keyboard) is intercepted in the
   IRQ handler and never queued.
 - Ctrl-C kills every live user process except shells named `sh`; the kernel prints `^C`.
@@ -68,8 +100,8 @@ User pointers are validated page-by-page (`is_user`) before the kernel touches t
 ## Build and test
 ```
 tools/build.sh     # sync vault -> /home/John/rust-os-build, cargo build, user programs, initrd, kernel.iso
-tools/test.sh      # build + 26 QEMU scenarios with assertions (ALL PASS expected); SKIP_BUILD=1 to reuse the ISO
-tools/qemu-run.sh "cmd1;;cmd2" [extra_s] [gap_s]   # drive the kernel shell over serial (RUSTOS_DISK=img attaches a virtio disk)
+tools/test.sh      # build + 48 QEMU scenarios with assertions (ALL PASS expected); SKIP_BUILD=1 to reuse the ISO
+tools/qemu-run.sh "cmd1;;cmd2" [extra_s] [gap_s]   # drive the kernel shell over serial (RUSTOS_DISK=img attaches a virtio disk; a virtio-net NIC with QEMU user networking is on by default, RUSTOS_NET_ARGS overrides)
 tools/keytest.sh u p t ...   # PS/2 key injection via the QEMU monitor;  tools/vgatest.sh  # dump VGA text memory
 ```
 Logs: `/tmp/rustos-build.log`, `/tmp/rustos-user-build.log`, `/tmp/rustos-test-<scenario>.log`.

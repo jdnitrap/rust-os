@@ -62,9 +62,15 @@ pub fn pic_pit_init() {
 }
 
 #[no_mangle]
-pub extern "C" fn exception_handler(vec: u64, err: u64, rip: u64) {
+pub extern "C" fn exception_handler(f: &mut TrapFrame) {
+    let (vec, err, rip) = (f.vec, f.err, f.rip);
+    if vec == 0x80 {
+        syscall_dispatch(f);
+        return;
+    }
     if vec >= 32 {
         irq_handler(vec);
+        if f.cs & 3 == 3 { deliver_signals(f); }
         return;
     }
     if vec == 3 {
@@ -86,9 +92,8 @@ pub extern "C" fn exception_handler(vec: u64, err: u64, rip: u64) {
     unsafe {
         if CURRENT != 0 {
             // kill only the faulting thread and switch away (never returns here)
-            (&mut *core::ptr::addr_of_mut!(TASKS))[CURRENT].state = T_DEAD;
+            mark_dead(CURRENT, Some(139));
             com1_write_string("thread killed\n");
-            close_all_fds(CURRENT);
             // switch away for good; if nothing else is runnable yet, idle (IF=1) until something is
             loop {
                 schedule();

@@ -47,6 +47,7 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     parse_memory_map(mbi);
     fs_init(mbi);
     mm_init();
+    vfs_init(); // default dirs (needs the heap)
     com1_write_string("[MM] usable KiB=");
     com1_write_dec(unsafe { TOTAL_RAM } / 1024);
     com1_write_string(" heap KiB=");
@@ -65,6 +66,18 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     pic_pit_init();
     unsafe { PREEMPT = true; core::arch::asm!("sti") };
     com1_write_string("[IRQ ON]\n");
+    time_init();
+    caps_init();
+    entropy_init();
+    { let (y, mo, d, h, mi, se) = civil_from_unix(unix_time()); kprintln!("[TIME] {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (rdrand={})", y, mo, d, h, mi, se, unsafe { RDRAND_OK } as u8); }
+    pci_scan();
+    if virtio_net_init() {
+        let m = nic_mac();
+        kprintln!("[NET] virtio-net MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
+    } else {
+        kprintln!("[NET] no virtio-net device");
+    }
+    if nic_present() { spawn("net", net_thread); }
     if virtio_blk_init() {
         kprintln!("[BLK] virtio-blk: {} sectors ({} KiB)", blk_sectors(), blk_sectors() / 2);
         match disk_load() {

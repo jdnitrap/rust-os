@@ -1,0 +1,79 @@
+PASS boot
+PASS kernel
+PASS fs
+PASS sched
+PASS isolation
+PASS multi
+PASS usersh
+PASS redirect
+PASS pipes
+PASS kill
+PASS ctrlc2
+PASS ctrlc3
+PASS mm
+PASS kguard
+PASS userproofs
+PASS ud2
+PASS panic
+PASS timer (301 ticks in ~3 s)
+PASS keyboard
+PASS vga
+PASS blk
+PASS persist1
+PASS persist2
+PASS corrupt
+PASS nodisk
+PASS dirs
+PASS dirpersist1
+PASS dirpersist2
+PASS dfheap
+PASS dfframe
+PASS fork
+PASS signals
+PASS forkleak
+PASS forkleak-frames (frames left=63769 before and after 4 more forktest runs)
+PASS time+entropy (guest 1797040203 within host 1797040202..1797040215; ones=4032/8192)
+PASS nx_stack
+PASS nx_heap
+PASS nx_data
+PASS nx_ok
+PASS audit (TOTAL            4162      197          53        37)
+PASS net
+PASS tcp
+PASS dns
+PASS dns-real (guest: example.com -> 104.20.23.154, among host answers: 104.20.23.154 172.66.147.243)
+PASS capfd
+PASS nonet (graceful without a NIC)
+PASS httpd
+PASS httpd-from-host
+PASS gen:two generations listed
+PASS gen:boot menu lists both generations
+PASS gen:default boots generation 2 (beta, compat)
+PASS gen:generation 2 has its package set (wc, seq)
+PASS gen:motd comes from the config
+PASS gen:rollback boots generation 1 (alpha, strict)
+PASS gen:generation 1 lacks packages it never declared
+PASS gen:list marks the current generation
+PASS gen:verify: hashes match manifests
+PASS gen:generation files are read-only
+PASS gen:generation directories are read-only
+PASS gen:verify detects a tampered generation
+PASS gen:unknown package is rejected, no partial generation
+PASS gen:failed build left no generation behind
+PASS sec:compat profile selected from /etc/security
+PASS sec:compat: network available to programs by default
+PASS sec:caps cannot grow (setcaps is intersect-only)
+PASS sec:strict profile: default caps are fs,spawn,signal (no net, no sync)
+PASS sec:strict: network denied and audited
+PASS sec:denied syscall surfaces as an error to the program
+PASS sec:strict: ordinary file writes still work
+PASS sec:strict: persisting to disk needs the sync capability
+PASS sec:explicit grant (-c net) gives the shell network access
+PASS sec:capsh none: child lost the fs capability
+PASS sec:capsh none: touch failed
+PASS sec:captest: strict set is 14 (fs,spawn,signal); after dropping to fs, only fs works
+PASS sec:caps are enforced on already-open fds (write after dropping fs is denied)
+PASS sec:no signal capability: cannot kill another process
+PASS nomem
+ALL PASS
+exit=0

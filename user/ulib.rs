@@ -48,7 +48,8 @@ pub fn syscall5(nr: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
     }
     ret
 }
-pub fn exit() -> ! { loop { syscall(2, 0, 0, 0); } }
+pub fn exit() -> ! { exit_code(0) }
+pub fn exit_code(code: u64) -> ! { loop { syscall(2, code, 0, 0); } }
 pub fn sleep(ticks: u64) { syscall(3, ticks, 0, 0); }
 pub fn ticks() -> u64 { syscall(4, 0, 0, 0) }
 pub fn yield_now() { syscall(5, 0, 0, 0); }
@@ -85,11 +86,109 @@ pub fn spawn(name: &str, args: &str) -> Option<u64> {
     if r == u64::MAX { None } else { Some(r) }
 }
 pub fn kill(pid: u64) -> bool { syscall(15, pid, 0, 0) != u64::MAX }
+pub fn kill_sig(pid: u64, sig: u64) -> bool { syscall(15, pid, sig, 0) != u64::MAX }
+
+pub const SIGINT: u64 = 2;
+pub const SIGKILL: u64 = 9;
+pub const SIGUSR1: u64 = 10;
+pub const SIGTERM: u64 = 15;
+pub const SIG_IGN: u64 = 1;
+
+// Return trampoline for signal handlers: the kernel pushes its address as the handler's return address.
+core::arch::global_asm!(".global __sigreturn", "__sigreturn:", "mov eax, 33", "int 0x80", "2: jmp 2b");
+extern "C" { fn __sigreturn(); }
+
+/// Install `handler` (an `extern "C" fn(u64)`) for `sig`.
+pub fn signal(sig: u64, handler: extern "C" fn(u64)) -> bool {
+    syscall(32, sig, handler as usize as u64, __sigreturn as usize as u64) != u64::MAX
+}
+/// Set a signal's disposition to ignore (SIG_IGN) or back to default (0).
+pub fn signal_disp(sig: u64, disp: u64) -> bool { syscall(32, sig, disp, __sigreturn as usize as u64) != u64::MAX }
 pub fn taskinfo(i: u64, buf: &mut [u8]) -> Option<usize> {
     let r = syscall(16, i, buf.as_mut_ptr() as u64, buf.len() as u64);
     if r == u64::MAX { None } else { Some(r as usize) }
 }
-pub fn wait(pid: u64) { syscall(11, pid, 0, 0); }
+pub fn mkdir(p: &str) -> bool { syscall(27, p.as_ptr() as u64, p.len() as u64, 0) != u64::MAX }
+pub fn chdir(p: &str) -> bool { syscall(28, p.as_ptr() as u64, p.len() as u64, 0) != u64::MAX }
+pub fn rmdir(p: &str) -> bool { syscall(31, p.as_ptr() as u64, p.len() as u64, 0) != u64::MAX }
+pub fn getcwd(buf: &mut [u8]) -> usize { syscall(29, buf.as_mut_ptr() as u64, buf.len() as u64, 0) as usize }
+/// Entry `i` of directory `path`: "d|f size name".
+pub fn readdir2(path: &str, i: u64, buf: &mut [u8]) -> Option<usize> {
+    let r = syscall5(30, path.as_ptr() as u64, path.len() as u64, i, buf.as_mut_ptr() as u64, buf.len() as u64);
+    if r == u64::MAX { None } else { Some(r as usize) }
+}
+/// Wait for `pid` and return its exit status (128+sig if killed, 139 on a fault).
+/// Unix time in seconds (UTC).
+pub fn time() -> u64 { syscall(41, 0, 0, 0) }
+pub fn getrandom(buf: &mut [u8]) -> bool { syscall(40, buf.as_mut_ptr() as u64, buf.len() as u64, 0) != u64::MAX }
+// ---- networking ----
+pub fn netinfo(buf: &mut [u8]) -> usize {
+    let r = syscall(50, buf.as_mut_ptr() as u64, buf.len() as u64, 0);
+    if r == u64::MAX { 0 } else { r as usize }
+}
+/// Parse "a.b.c.d" into a big-endian u32.
+pub fn parse_ip(s: &str) -> Option<u32> {
+    let mut v = 0u32;
+    let mut n = 0;
+    for part in s.split('.') {
+        let x: u32 = part.trim().parse().ok()?;
+        if x > 255 { return None; }
+        v = (v << 8) | x;
+        n += 1;
+    }
+    if n == 4 { Some(v) } else { None }
+}
+pub fn write_ip(v: u32) {
+    for (i, b) in v.to_be_bytes().iter().enumerate() { if i > 0 { write("."); } write_dec(*b as u64); }
+}
+/// UDP socket bound to `port` (0 = ephemeral); returns an fd (close it with close()).
+pub fn udp_socket(port: u16) -> Option<u64> {
+    let r = syscall(51, port as u64, 0, 0);
+    if r == u64::MAX { None } else { Some(r) }
+}
+pub fn sendto(fd: u64, ip: u32, port: u16, data: &[u8]) -> bool {
+    syscall5(52, fd, ip as u64, port as u64, data.as_ptr() as u64, data.len() as u64) != u64::MAX
+}
+/// Wait up to `timeout` ticks (10 ms each); returns (length, source ip, source port).
+pub fn recvfrom(fd: u64, buf: &mut [u8], timeout: u64) -> Option<(usize, u32, u16)> {
+    let mut src = [0u32; 2];
+    let r = syscall5(53, fd, buf.as_mut_ptr() as u64, buf.len() as u64, timeout, src.as_mut_ptr() as u64);
+    if r == u64::MAX { None } else { Some((r as usize, src[0], src[1] as u16)) }
+}
+pub fn tcp_connect(ip: u32, port: u16) -> Option<u64> {
+    let r = syscall(55, ip as u64, port as u64, 0);
+    if r == u64::MAX { None } else { Some(r) }
+}
+pub fn tcp_listen(port: u16) -> Option<u64> {
+    let r = syscall(56, port as u64, 0, 0);
+    if r == u64::MAX { None } else { Some(r) }
+}
+/// Wait up to `timeout` ticks for a connection; returns (fd, peer ip, peer port).
+pub fn tcp_accept(listener: u64, timeout: u64) -> Option<(u64, u32, u16)> {
+    let mut peer = [0u32; 2];
+    let r = syscall(57, listener, timeout, peer.as_mut_ptr() as u64);
+    if r == u64::MAX { None } else { Some((r, peer[0], peer[1] as u16)) }
+}
+/// ICMP echo; returns the round-trip time in ticks.
+pub fn ping(ip: u32, timeout: u64) -> Option<u64> {
+    let r = syscall(54, ip as u64, timeout, 0);
+    if r == u64::MAX { None } else { Some(r) }
+}
+pub const CAP_NET: u64 = 1; pub const CAP_FS: u64 = 2; pub const CAP_SPAWN: u64 = 4; pub const CAP_SIGNAL: u64 = 8; pub const CAP_SYNC: u64 = 16;
+/// Drop capabilities: keeps only those in `mask` (caps can never be added back). Returns the new set.
+pub fn setcaps(mask: u64) -> u64 { syscall(58, mask, 0, 0) }
+pub fn getcaps() -> u64 { syscall(59, 0, 0, 0) }
+pub fn wait(pid: u64) -> u64 { syscall(11, pid, 0, 0) }
+/// fork(): Some(0) in the child, Some(pid) in the parent.
+pub fn fork() -> Option<u64> {
+    let r = syscall(18, 0, 0, 0);
+    if r == u64::MAX { None } else { Some(r) }
+}
+/// exec(program, args): replaces this process; returns only on failure.
+pub fn exec(name: &str, args: &str) -> bool {
+    syscall4(19, name.as_ptr() as u64, name.len() as u64, args.as_ptr() as u64, args.len() as u64);
+    false
+}
 pub fn getchar() -> u8 { syscall(12, 0, 0, 0) as u8 }
 pub fn readdir(i: u64, buf: &mut [u8]) -> Option<usize> {
     let r = syscall(13, i, buf.as_mut_ptr() as u64, buf.len() as u64);
@@ -110,7 +209,7 @@ pub fn write_dec(mut v: u64) {
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     write("user panic\n");
-    exit()
+    exit_code(101)
 }
 
 #[no_mangle]

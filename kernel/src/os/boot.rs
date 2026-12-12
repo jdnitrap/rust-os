@@ -38,7 +38,7 @@ _start:
     mov cr4, eax
     mov ecx, 0xC0000080          # EFER
     rdmsr
-    or  eax, 0x100               # LME
+    or  eax, 0x900               # LME + NXE (no-execute pages)
     wrmsr
     mov eax, cr0
     or  eax, 0x80000000          # PG

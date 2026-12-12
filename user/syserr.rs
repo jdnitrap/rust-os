@@ -34,6 +34,6 @@ fn main() {
     t!("taskinfo past end", taskinfo(99999, &mut buf).is_none());
     t!("sbrk oversize", sbrk(1 << 30).is_none());
     t!("write to read-only fd", match open("etc/motd", O_READ) { Some(f) => { let r = write_fd(f, b"x").is_none(); close(f); r } None => false });
-    t!("read from write-only fd", match open("syserr.tmp", O_WRITE) { Some(f) => { let r = read(f, &mut buf).is_none(); close(f); unlink("syserr.tmp"); r } None => false });
+    t!("read from write-only fd", match open("tmp/syserr.tmp", O_WRITE) { Some(f) => { let r = read(f, &mut buf).is_none(); close(f); unlink("tmp/syserr.tmp"); r } None => false });
     write("syserr: "); write_dec(ok as u64); write("/"); write_dec(total as u64); write(" ok\n");
 }

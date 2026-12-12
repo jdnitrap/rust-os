@@ -79,6 +79,7 @@ pub fn is_present(vaddr: u64) -> bool {
 const P_USER: u64 = 4;
 pub const F_USER_RW: u64 = P_PRESENT | P_WRITE | P_USER;
 pub const F_USER_RO: u64 = P_PRESENT | P_USER;
+pub const F_NX: u64 = 1 << 63; // no-execute (EFER.NXE is enabled in the boot stub)
 
 unsafe fn next_table(tbl: *mut u64, idx: usize, user: u64) -> Option<*mut u64> {
     let e = tbl.add(idx);
@@ -201,5 +202,21 @@ pub fn map_page_in(root: u64, vaddr: u64, paddr: u64, flags: u64) -> bool {
         if root == read_cr3() { invlpg(vaddr); }
         irq_restore(f);
         ok
+    }
+}
+
+/// Like `is_user`, but when `write` is set every level must also be writable.
+pub fn is_user_flags(vaddr: u64, write: bool) -> bool {
+    unsafe {
+        let need = P_PRESENT | P_USER | if write { P_WRITE } else { 0 };
+        let t4 = read_cr3() as *mut u64;
+        let e4 = *t4.add(((vaddr >> 39) & 511) as usize);
+        if e4 & need != need { return false; }
+        let e3 = *((e4 & ADDR_MASK) as *mut u64).add(((vaddr >> 30) & 511) as usize);
+        if e3 & need != need || e3 & P_HUGE != 0 { return false; }
+        let e2 = *((e3 & ADDR_MASK) as *mut u64).add(((vaddr >> 21) & 511) as usize);
+        if e2 & need != need || e2 & P_HUGE != 0 { return false; }
+        let e1 = *((e2 & ADDR_MASK) as *mut u64).add(((vaddr >> 12) & 511) as usize);
+        e1 & need == need
     }
 }

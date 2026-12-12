@@ -53,28 +53,64 @@ ISR_NOERR \n
 
 isr_common:
     push rax
+    push rbx
     push rcx
     push rdx
     push rsi
     push rdi
+    push rbp
     push r8
     push r9
     push r10
     push r11
-    mov rdi, [rsp + 72]
-    mov rsi, [rsp + 80]
-    mov rdx, [rsp + 88]
-    sub rsp, 8
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rdi, rsp                 # &mut TrapFrame (16-byte aligned here)
     call exception_handler
-    add rsp, 8
+    pop r15
+    pop r14
+    pop r13
+    pop r12
     pop r11
     pop r10
     pop r9
     pop r8
+    pop rbp
     pop rdi
     pop rsi
     pop rdx
     pop rcx
+    pop rbx
+    pop rax
+    add rsp, 16
+    iretq
+
+.global isr128
+isr128:                          # int 0x80 (syscall gate, DPL 3)
+    push 0
+    push 128
+    jmp isr_common
+
+.global fork_return
+fork_return:                     # rdi = &TrapFrame: restore it and iretq (new process / signal return)
+    cli
+    mov rsp, rdi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rbp
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
     pop rax
     add rsp, 16
     iretq
@@ -126,7 +162,7 @@ pub fn load_idt() {
                 zero: 0,
             };
         }
-        let a = syscall_entry as u64;
+        let a = isr128 as u64;
         IDT[0x80] = IdtEntry { off_lo: a as u16, sel: 0x08, ist: 0, attr: 0xEE, off_mid: (a >> 16) as u16, off_hi: (a >> 32) as u32, zero: 0 };
         let idtr = Idtr {
             limit: (core::mem::size_of::<[IdtEntry; 256]>() - 1) as u16,
@@ -138,5 +174,17 @@ pub fn load_idt() {
 
 
 extern "C" {
-    pub fn syscall_entry();
+    pub fn isr128();
+    pub fn fork_return(frame: *const TrapFrame) -> !;
+}
+
+/// Full register state saved on every entry from user mode (exceptions, IRQs, int 0x80).
+/// Field order = memory order (r15 at the lowest address).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct TrapFrame {
+    pub r15: u64, pub r14: u64, pub r13: u64, pub r12: u64, pub r11: u64, pub r10: u64, pub r9: u64, pub r8: u64,
+    pub rbp: u64, pub rdi: u64, pub rsi: u64, pub rdx: u64, pub rcx: u64, pub rbx: u64, pub rax: u64,
+    pub vec: u64, pub err: u64,
+    pub rip: u64, pub cs: u64, pub rflags: u64, pub rsp: u64, pub ss: u64,
 }

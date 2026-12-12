@@ -1,6 +1,6 @@
 # RustOS validation matrix (M0–M7) — evidence vs. claims
 
-Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 26 scenarios, all passing) plus
+Reviewed against `docs/milestones.md` (original claims) using `tools/test.sh` (QEMU 9.1.3, 77 checks in `tools/test.sh`, all passing — see the gate result below) plus
 manual QEMU-monitor checks. "Proof" names the test scenario in `tools/test.sh`; logs are `/tmp/rustos-test-<name>.log`.
 Legend: ✅ validated by a test · 🟡 works but weaker than the original wording · ❌ not implemented / claim was wrong.
 
@@ -43,7 +43,7 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | Frame allocator | 🟡 | `mm` (500 frames: aligned, distinct, intact, counts restored, reuse). It is **bump + free list**, not buddy; frames only below 1 GiB |
 | Page tables / paging | ✅ | per-process address spaces, 4 KiB map/unmap/split (`multi`, `isolation`, `userproofs`); kernel stays on a 1 GiB identity map (no higher-half) |
 | Heap allocator | ✅ | `mm` (3000 random alloc/free ops, integrity + full coalescing back to original free size); `vec` |
-| "no double-free" guarantee | ❌ | not detected; a double free would corrupt the free list. Only protection is Rust ownership |
+| double-free detection | 🟡 (now) | `dfheap`/`dfframe`: freeing a block that is already free (or outside the heap) panics with a clear message; frame allocator rejects double/never-allocated frames. Cannot detect freeing a block that has since been *re-allocated* (would need an allocation map) |
 | Kernel stack guards | ✅ (now) | `kguard` |
 | Memory leak freedom | ✅ | `ctrlc3`, `userproofs`: `frames allocated=1` (boot null-page table) after heavy process churn |
 
@@ -73,10 +73,17 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | Userspace memory mapping | ✅ | ELF segments + stack + heap per process (`fs`, `usersh`) |
 | Syscall entry | 🟡 | `int 0x80` (DPL3 gate), **not** `sysret`/`syscall` |
 | Init process | 🟡 | no init: the kernel shell/`fg` start programs; user `sh` is the interactive shell |
+| `fork` / `exec` | ✅ (now) | `fork`: child gets a private copy of every user page (`forktest`: parent/child memory isolation), inherits fds/cwd/handlers; pipes work across fork; `exec` replaces the image; 8-child stress + no frame leak (`forkleak`) |
+| Exit status, `wait` | ✅ (now) | `fork`: `exit_code(7)` comes back through `wait`; killed = 128+sig, fault = 139; SIGCHLD raised in the parent |
+| Signals | ✅ (now) | `signals` (8 checks): handlers run on the user stack with sigreturn, default/ignore dispositions, SIGKILL uncatchable, delivery into a spinning process (from the timer IRQ), interrupted sleep, self-signal |
+| Unified trap frame | ✅ (now) | all entries from ring 3 (exceptions, IRQs, `int 0x80`) save/restore the full register set (`TrapFrame`); prerequisite for fork/signals |
 | print syscall | ✅ | write (fd) / write_console |
 | CPL == 3 in userspace | ✅ (now) | `userproofs` (`cpl 3`) |
 | Privileged instruction faults | ✅ | `isolation` (`cli` → #GP) |
-| Ring 3 cannot touch kernel memory | ✅ | `isolation` (`evil`), `syserr` (kernel pointers rejected in 9 syscalls) |
+| Ring 3 cannot touch kernel memory | ✅ | `isolation` (`evil`), `syserr` (kernel pointers rejected in 9 syscalls); all user-memory access goes through `usermem.rs` (range-checked copies, bounce buffers) |
+| No-execute user pages | ✅ (now) | `nx_stack`/`nx_heap`/`nx_data`: jumping into stack/heap/.data → #PF `err=0x15` (instruction fetch); `nx_ok`: normal code still runs |
+| Wall clock / entropy | ✅ (now) | `time+entropy`: guest `date` within the host's clock window (CMOS RTC + ticks); `rand`: distinct outputs, ~50% bit balance. RDRAND used if the CPU has it; otherwise TSC-jitter pool — **not cryptographic-grade without hardware entropy** |
+| Kernel size/unsafe budget | ✅ (now) | `audit`: `tools/audit.sh --check` (3002 loc, 169 unsafe, 42 static mut vs ratcheted budgets in `docs/UNSAFE-BUDGET.txt`) |
 | Syscall argument validation / error paths | ✅ (now) | `userproofs` (`syserr`: 24/24) |
 | ~20 syscalls | ✅ | table in `docs/RUSTOS-STATE.md` |
 
@@ -88,16 +95,69 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | Persistence across reboot | ✅ (now) | `persist1`/`persist2` (two boots, same disk image), `corrupt` (checksum mismatch handled), `nodisk` |
 | File descriptor table | ✅ | per-process fds, inherited stdio, pipes (`redirect`, `pipes`) |
 | open/read/write/close | ✅ | `redirect`, `userproofs` (`fstest`: 10 KB write/append/read-back/truncate/unlink/COW shadow) |
-| Directory navigation | ❌ | flat namespace; names may contain `/` but there are no directories, `mkdir`, or `chdir` |
+| Directory navigation | ✅ (now) | `dirs`: path walk with `.`/`..`, per-process cwd (inherited by children), `mkdir`/`rmdir`/`chdir`/`getcwd`/`readdir2`, `cp`/`mv`/`touch`, directories persisted (`dirpersist1/2`) |
+| Layout policy (docs/LAYOUT.md) | ✅ (now) | `dirs`, `userproofs` (`fstest`): `/bin` `/etc` read-only, no top-level files, writes only under `/home` `/state` `/tmp`; `/tmp` never persisted (`dirpersist2`) |
 | Bounds checking / handle validation | ✅ | `userproofs` (`syserr`) |
 | Seek, permissions, hard limits on file size | ❌ | not implemented |
 
+## M10 Minimal networking (done early, in QEMU only)
+| claim | status | proof / note |
+|---|---|---|
+| PCI enumeration (device model, part 1) | 🟡 | `lspci` lists bus 0 (`pci.rs`); virtio-net uses `pci_find`, **but virtio-blk still does its own separate scan** (`virtio.rs`) — the tiny device model is **incomplete (two probe paths, bus 0 only, no hot-plug, no interrupts/MSI)** |
+| virtio-net driver | ✅ | `net`: MAC read, RX/TX rings, polled by the "net" kernel thread (10 ms latency; no NIC IRQ yet) |
+| DHCP client | ✅ | `net`: lease `10.0.2.15`, gw `10.0.2.2`, dns `10.0.2.3` from QEMU's SLIRP server |
+| ARP + ICMP echo | ✅ | `net`: `ping 10.0.2.2` 4/4; the guest also answers ARP/ICMP requests |
+| UDP sockets | ✅ | `net`: `udpecho` round trip against a host-side UDP server (`ECHO:hello from rustos`) |
+| DNS (user-space `nslookup` over UDP) | ✅ | `net`: `localhost -> 127.0.0.1`; `dns`/`dns-real`: **`example.com` resolves through QEMU's resolver (10.0.2.3 → host) to an address the host itself returns**, and a nonexistent name gives NXDOMAIN (`rcode 3`). A-records only, no TCP fallback/retries/caching; needs host DNS (the check SKIPs if the host is offline) |
+| TCP client | ✅ | `tcp`: `httpget` fetches 200 + body and a 404 from a host Python web server; connection refused → clean failure (RST handled) |
+| TCP server | ✅ | `httpd-from-host`: guest `httpd` serves files; the host fetches them through QEMU port forwarding (`/etc/motd` 200, `/nosuch` 404) |
+| Works without a NIC | ✅ | `nonet`: boot continues, `ifconfig` reports "no network device" |
+| Limits | 🟡 | TCP has no congestion control, out-of-order buffering, TIME_WAIT or SACK; fixed 300 ms RTO; IPv4 only, no fragmentation reassembly; one NIC; no IPv6; **not tested on real hardware/real networks**; Ethernet only (Wi-Fi is M16) |
+
+## M11 System generations (host builder + GRUB menu, QEMU only) — see docs/GENERATIONS.md
+| claim | status | proof |
+|---|---|---|
+| declare → build immutable generation | ✅ | `gen`: `configuration.rustos` → `generations/N/{kernel,initrd.tar,manifest.json}`, read-only files/dirs |
+| boot the default generation | ✅ | `gen`: default boots generation 2 (hostname, motd, package set come from the config) |
+| rollback | ✅ | `gen`: `rollback` makes generation 1 the default; it boots with its own hostname/packages |
+| menu with all generations | ✅ | `gen`: grub.cfg lists both, `[default]` marked |
+| integrity | ✅ | `gen`: `verify` passes, then detects a tampered initrd |
+| bad config rejected atomically | ✅ | `gen`: unknown package → error, no partial generation |
+| guest is Nix-free | ✅ | the booted system only sees `/etc` and `/bin`; builder is host Python |
+| Not yet | ❌ | on-disk install / GRUB-on-disk rollback, signatures, dependency-aware packages |
+| **Honest limits** | 🟡 | (1) Immutability is **host-side only**: generation files are `chmod 0444`/dirs `0555` plus sha256 hashes in the manifest — the owner can still `chmod` and edit; `verify` *detects* that, nothing *prevents* it, and the booted guest has no say. (2) The kernel in a generation is **copied from the last `cargo build`**, not rebuilt from `configuration.rustos`; the config selects packages and `/etc` files, not kernel features. (3) Generations are ISO staging trees, not installed on a disk. |
+
+## M12 Secure OOTB + compat (capabilities) — see docs/SECURITY-PROFILES.md
+| claim | status | proof |
+|---|---|---|
+| profile selected by the system image | ✅ | `sec`: `[SEC] profile strict/compat` from `/etc/security` |
+| default-deny sensitive syscalls (strict) | ✅ | `sec`: ping denied + audited (`[CAP] deny ... needs=net`), sync denied; file writes still work |
+| explicit grants | ✅ | `sec`: `fg -c net,fs,spawn sh` → `4/4 replies` |
+| capabilities can only shrink | ✅ | `sec`: `captest` (`setcaps(all)` is a no-op), `capsh none touch` loses fs |
+| caps enforced at *use* of an open fd | ✅ | `sec` (`captest`): write works, `setcaps(0)`, then the same fd's write **and** a new open-for-write are denied; `capfd`: a connected TCP socket's read/write are denied after dropping `net`. (Found by the audit gate: before this fix caps were checked only at open/create.) |
+| no ambient root | ✅ | no uid/root concept; kernel threads trusted, user processes never |
+| compat profile | ✅ | `sec`: generation 2 (compat) pings by default |
+| Not yet | ❌ | per-path caps, device caps, per-program syscall allow-lists, users/auth, binary-compat shim |
+
+## Audit gate result (full `tools/test.sh`, fresh build, unfiltered log)
+Run 2026-12-12 on QEMU 9.1.3 (host: user-mode net, virtio-blk disk images created per test). Full unfiltered log: `docs/obsidian/audit-gate-full.log` (audit table: `docs/obsidian/audit-gate-audit.log`).
+
+**Summary: 77 PASS, 0 FAIL, 0 SKIP — `ALL PASS`, exit 0.**
+
+Scenarios: boot; kernel; fs; sched; isolation; multi; usersh; redirect; pipes; kill; ctrlc2; ctrlc3; mm; kguard; userproofs; ud2; panic; timer; keyboard; vga; blk; persist1; persist2; corrupt; nodisk; dirs; dirpersist1; dirpersist2; dfheap; dfframe; fork; signals; forkleak; forkleak-frames; time+entropy; nx_stack; nx_heap; nx_data; nx_ok; audit; net; tcp; dns; dns-real; capfd; nonet; httpd; httpd-from-host; gen:two generations listed; gen:boot menu lists both generations; gen:default boots generation 2; gen:generation 2 has its package set; gen:motd comes from the config; gen:rollback boots generation 1; gen:generation 1 lacks packages it never declared; gen:list marks the current generation; gen:verify: hashes match manifests; gen:generation files are read-only; gen:generation directories are read-only; gen:verify detects a tampered generation; gen:unknown package is rejected, no partial generation; gen:failed build left no generation behind; sec:compat profile selected from /etc/security; sec:compat: network available to programs by default; sec:caps cannot grow; sec:strict profile: default caps are fs,spawn,signal; sec:strict: network denied and audited; sec:denied syscall surfaces as an error to the program; sec:strict: ordinary file writes still work; sec:strict: persisting to disk needs the sync capability; sec:explicit grant; sec:capsh none: child lost the fs capability; sec:capsh none: touch failed; sec:captest: strict set is 14; sec:caps are enforced on already-open fds; sec:no signal capability: cannot kill another process; nomem.
+
+- `audit`: TOTAL            4162      197          53        37 / user-space (programs + runtime): 1246 lines (outside the trusted kernel) / AUDIT OK (budgets: unsafe<=200 static_mut<=53 loc<=4400)
+- timer: PASS timer (301 ticks in ~3 s)
+- real DNS: PASS dns-real (guest: example.com -> 104.20.23.154, among host answers: 104.20.23.154 172.66.147.243)
+- Caveats on this evidence: QEMU only (no real hardware); network tests depend on the host's loopback servers and (for `dns-real`) host DNS; timing-based checks (`timer`, sleeps) tolerate ±10%.
+- Tests the gate surfaced and fixed: `kill` (pids shifted by the new `net` thread), `forkleak` (absolute frame count → relative), capability enforcement on open fds, `audit` budgets (re-baselined with written reasons in `docs/UNSAFE-BUDGET.txt`).
+
 ## Open items inside M0–M7 (not claimed done)
-1. No double-free detection in the heap (M3).
+1. Double-free of a *re-allocated* block is undetected (M3).
 2. No locks beyond IRQ-disable; correct only on one CPU (M4/M5).
-3. Directories / FAT16 (M7); the filesystem is a flat tmpfs snapshot.
+3. FAT16/ext2, seek, file permissions, mounts (M7); the filesystem is a tmpfs overlay on the tar initrd, snapshotted to the virtio disk.
 4. Kernel runs on a 1 GiB identity map (no higher-half, RAM > 1 GiB unused) (M3).
-5. `sysret` fast path and a real init process (M6).
+5. `sysret` fast path and a real init process (M6); process groups / job control (only Ctrl-C → SIGINT to all non-shell processes).
 6. `xtask` unverified (M0).
 
 ## Bugs found by this review (all fixed)

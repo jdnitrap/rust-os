@@ -73,9 +73,15 @@ fn main() {
         let line = core::str::from_utf8(&buf[..n]).unwrap_or("").trim();
         if line.is_empty() { continue; }
         let (line, bg) = match line.strip_suffix('&') { Some(l) => (l.trim(), true), None => (line, false) };
+        if line == "cd" || line.starts_with("cd ") {
+            let dir = line[2..].trim();
+            if !chdir(if dir.is_empty() { "/" } else { dir }) { write("cd: no such directory\n"); }
+            continue;
+        }
         match line {
             "exit" => return,
-            "help" => write("builtins: help exit | programs: ls cat echo pid hello count seq wc upper rm memtest spin | use > >> | and &\n"),
+            "pwd" => { let mut b = [0u8; 64]; let n = getcwd(&mut b); write_bytes(&b[..n]); write("\n"); }
+            "help" => write("builtins: help exit cd pwd | programs: ls mkdir rmdir touch cp mv cat echo pid hello count seq wc upper rm memtest spin | use > >> | and &\n"),
             _ => run_pipeline(line, bg),
         }
     }

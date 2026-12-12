@@ -1,12 +1,14 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
 
 // Writable tmpfs layered over the read-only initrd, per-process file descriptors, pipes.
 
 pub static mut TMPFS: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+/// Explicit (tmpfs) directories; initrd directories are implied by the tar paths.
+pub static mut DIRS: BTreeSet<String> = BTreeSet::new();
 
 pub struct Pipe {
     pub buf: VecDeque<u8>,
@@ -22,6 +24,8 @@ pub enum Fd {
     File { name: String, data: Option<&'static [u8]>, off: usize, write: bool, append: bool },
     PipeR(usize),
     PipeW(usize),
+    Udp(usize),
+    Tcp(usize),
 }
 
 impl Clone for Fd {
@@ -31,6 +35,8 @@ impl Clone for Fd {
             Fd::File { name, data, off, write, append } => Fd::File { name: name.clone(), data: *data, off: *off, write: *write, append: *append },
             Fd::PipeR(id) => { pipe_adj(*id, 1, 0); Fd::PipeR(*id) }
             Fd::PipeW(id) => { pipe_adj(*id, 0, 1); Fd::PipeW(*id) }
+            Fd::Udp(id) => { udp_ref(*id, 1); Fd::Udp(*id) }
+            Fd::Tcp(id) => { tcp_ref(*id); Fd::Tcp(*id) }
         }
     }
 }
@@ -40,6 +46,8 @@ impl Drop for Fd {
         match self {
             Fd::PipeR(id) => pipe_adj(*id, -1, 0),
             Fd::PipeW(id) => pipe_adj(*id, 0, -1),
+            Fd::Udp(id) => udp_ref(*id, -1),
+            Fd::Tcp(id) => tcp_unref(*id),
             _ => {}
         }
     }
@@ -104,7 +112,8 @@ pub fn vfs_unlink(name: &str) -> bool {
 
 /// flags: 0 = read, 1 = write (create/truncate), 2 = append (create)
 pub fn vfs_open(name: &str, flags: u64) -> Option<Fd> {
-    if name.is_empty() || name.len() > 64 { return None; }
+    if name.is_empty() || name.len() > 64 || is_dir(name) { return None; }
+    if flags != 0 && (!writable_path(name) || !is_dir(parent_of(name))) { return None; } // RO system, writable /home /state /tmp
     let f = irq_save();
     let r = unsafe {
         let fs = &mut *core::ptr::addr_of_mut!(TMPFS);
@@ -140,7 +149,7 @@ pub fn fd_read(fd: &mut Fd, buf: &mut [u8]) -> Option<usize> {
                 match console_getc() { Some(c) => { buf[n] = c; n += 1; } None => break }
             }
             if n > 0 { return Some(n); }
-            if cur_killed() { return None; }
+            if cur_interrupted() { return None; }
             sleep_ticks(1);
         },
         Fd::File { name, data, off, write, .. } => {
@@ -177,10 +186,11 @@ pub fn fd_read(fd: &mut Fd, buf: &mut [u8]) -> Option<usize> {
             irq_restore(f);
             if n > 0 { return Some(n); }
             if eof { return Some(0); }
-            if cur_killed() { return None; }
+            if cur_interrupted() { return None; }
             sleep_ticks(1);
         },
-        Fd::PipeW(_) => None,
+        Fd::Tcp(id) => tcp_read(*id, buf),
+        Fd::PipeW(_) | Fd::Udp(_) => None,
     }
 }
 
@@ -229,11 +239,12 @@ pub fn fd_write(fd: &mut Fd, data: &[u8]) -> Option<usize> {
                 };
                 irq_restore(f);
                 if st.is_err() { return None; } // broken pipe
-                if sent < data.len() { if cur_killed() { return None; } sleep_ticks(1); }
+                if sent < data.len() { if cur_interrupted() { return None; } sleep_ticks(1); }
             }
             Some(sent)
         }
-        Fd::PipeR(_) => None,
+        Fd::Tcp(id) => tcp_write(*id, data),
+        Fd::PipeR(_) | Fd::Udp(_) => None,
     }
 }
 
@@ -271,10 +282,20 @@ pub fn disk_sync() -> Result<usize, &'static str> {
     let f = irq_save();
     unsafe {
         for (name, data) in (&*core::ptr::addr_of!(TMPFS)).iter() {
+            if !persisted_path(name) { continue; }
             payload.extend_from_slice(&(name.len() as u16).to_le_bytes());
             payload.extend_from_slice(name.as_bytes());
             payload.extend_from_slice(&(data.len() as u32).to_le_bytes());
             payload.extend_from_slice(data);
+            n += 1;
+        }
+    }
+    unsafe {
+        for d in (&*core::ptr::addr_of!(DIRS)).iter() {
+            if !persisted_path(d) || DEFAULT_DIRS.contains(&d.as_str()) { continue; }
+            payload.extend_from_slice(&(d.len() as u16).to_le_bytes());
+            payload.extend_from_slice(d.as_bytes());
+            payload.extend_from_slice(&u32::MAX.to_le_bytes()); // marker: directory
             n += 1;
         }
     }
@@ -324,13 +345,112 @@ pub fn disk_load() -> Result<usize, &'static str> {
         if off + nl + 4 > payload.len() { break; }
         let name = String::from_utf8_lossy(&payload[off..off + nl]).into_owned();
         off += nl;
+        let keep = persisted_path(&name);
         let dl = u32::from_le_bytes([payload[off], payload[off + 1], payload[off + 2], payload[off + 3]]) as usize;
         off += 4;
+        if dl == u32::MAX as usize {
+            if keep { unsafe { (&mut *core::ptr::addr_of_mut!(DIRS)).insert(name); } }
+            loaded += 1;
+            continue;
+        }
         if off + dl > payload.len() { break; }
-        unsafe { (&mut *core::ptr::addr_of_mut!(TMPFS)).insert(name, payload[off..off + dl].to_vec()); }
+        if keep { unsafe { (&mut *core::ptr::addr_of_mut!(TMPFS)).insert(name, payload[off..off + dl].to_vec()); } }
         off += dl;
         loaded += 1;
     }
     irq_restore(f);
     Ok(loaded)
+}
+
+// ---- paths and directories ----
+
+/// Resolve `path` against `cwd` (both without leading slash; "" = root); handles ".", ".." and "//".
+pub fn normalize(cwd: &str, path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    let base = if path.starts_with('/') { "" } else { cwd };
+    for comp in base.split('/').chain(path.split('/')) {
+        match comp {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            c => parts.push(c),
+        }
+    }
+    parts.join("/")
+}
+
+fn parent_of(p: &str) -> &str {
+    match p.rfind('/') { Some(i) => &p[..i], None => "" }
+}
+
+pub fn is_dir(p: &str) -> bool {
+    if p.is_empty() { return true; }
+    if unsafe { (&*core::ptr::addr_of!(DIRS)).contains(p) } { return true; }
+    let prefix = alloc::format!("{}/", p);
+    vfs_list().iter().any(|(n, _)| n.starts_with(&prefix))
+        || unsafe { (&*core::ptr::addr_of!(DIRS)).iter().any(|d| d.starts_with(&prefix)) }
+}
+
+pub fn is_file(p: &str) -> bool { !p.is_empty() && vfs_exists(p) }
+
+/// Immediate children of directory `p`: (name, is_dir, size), sorted by name.
+pub fn list_dir(p: &str) -> Vec<(String, bool, usize)> {
+    let prefix = if p.is_empty() { String::new() } else { alloc::format!("{}/", p) };
+    let mut m: BTreeMap<String, (bool, usize)> = BTreeMap::new();
+    for (n, sz) in vfs_list() {
+        if let Some(rest) = n.strip_prefix(prefix.as_str()) {
+            if rest.is_empty() { continue; }
+            match rest.find('/') {
+                Some(i) => { m.insert(String::from(&rest[..i]), (true, 0)); }
+                None => { m.insert(String::from(rest), (false, sz)); }
+            }
+        }
+    }
+    unsafe {
+        for d in (&*core::ptr::addr_of!(DIRS)).iter() {
+            if let Some(rest) = d.strip_prefix(prefix.as_str()) {
+                if rest.is_empty() { continue; }
+                let first = rest.split('/').next().unwrap_or(rest);
+                m.insert(String::from(first), (true, 0));
+            }
+        }
+    }
+    m.into_iter().map(|(k, (d, s))| (k, d, s)).collect()
+}
+
+pub fn vfs_mkdir(p: &str) -> bool {
+    if p.is_empty() || !writable_path(p) || is_file(p) || is_dir(p) || !is_dir(parent_of(p)) { return false; }
+    let f = irq_save();
+    unsafe { (&mut *core::ptr::addr_of_mut!(DIRS)).insert(String::from(p)); }
+    irq_restore(f);
+    true
+}
+
+pub fn vfs_rmdir(p: &str) -> bool {
+    if !unsafe { (&*core::ptr::addr_of!(DIRS)).contains(p) } || !list_dir(p).is_empty() { return false; }
+    let f = irq_save();
+    unsafe { (&mut *core::ptr::addr_of_mut!(DIRS)).remove(p); }
+    irq_restore(f);
+    true
+}
+
+// ---- layout policy (docs/LAYOUT.md) ----
+/// Directories that always exist; recreated at boot (never serialized).
+pub const DEFAULT_DIRS: [&str; 3] = ["home", "state", "tmp"];
+
+/// New files/directories may only be created under these top-level directories.
+fn writable_path(p: &str) -> bool {
+    let top = p.split('/').next().unwrap_or("");
+    DEFAULT_DIRS.contains(&top) && p != top
+}
+
+fn persisted_path(p: &str) -> bool {
+    let top = p.split('/').next().unwrap_or("");
+    top != "tmp"
+}
+
+pub fn vfs_init() {
+    unsafe {
+        let d = &mut *core::ptr::addr_of_mut!(DIRS);
+        for n in DEFAULT_DIRS { d.insert(String::from(n)); }
+    }
 }
