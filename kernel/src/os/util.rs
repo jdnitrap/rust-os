@@ -7,6 +7,12 @@ pub fn irq_save() -> u64 {
     unsafe { core::arch::asm!("pushfq", "pop {}", "cli", out(reg) f) };
     f
 }
+/// Are hardware interrupts currently enabled? (Sleeping is only legal when they are.)
+pub fn irqs_enabled() -> bool {
+    let f: u64;
+    unsafe { core::arch::asm!("pushfq", "pop {}", out(reg) f) };
+    f & 0x200 != 0
+}
 pub fn irq_restore(f: u64) {
     if f & 0x200 != 0 { unsafe { core::arch::asm!("sti") } }
 }

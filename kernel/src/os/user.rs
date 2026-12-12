@@ -225,6 +225,18 @@ fn syscall_inner(f: &mut TrapFrame, nr: u64, a1: u64, a2: u64, a3: u64, a4: u64,
             if copy_to_user(a1, &c.as_bytes()[..n]) { n as u64 } else { ERR }
         }
         8 => current() as u64,
+        64 => cur_task().parent as u64,
+        65 => {
+            // mount(dev, rw): mount FAT data disk `dev` (1..) at /mnt/data; rw != 0 mounts it read-write
+            if a1 == 0 || !blk_present_dev(a1 as usize) { return ERR; }
+            match fat_mount(a1 as usize, a2 != 0) { Ok(_) => 0, Err(_) => ERR }
+        }
+        66 => {
+            // umount(): refused while files on the volume are open for writing
+            if !fat_mounted() || fatfiles_open() != 0 { return ERR; }
+            fat_umount();
+            0
+        }
         9 => sys_sbrk(a1),
         10 => {
             // spawn(name_ptr, name_len, arg_ptr, arg_len) -> pid

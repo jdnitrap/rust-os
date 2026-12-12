@@ -45,9 +45,18 @@ $RB list | grep -q "^\* generation 1" && ok "list marks the current generation" 
 
 # reproducibility: the same configuration built again yields byte-identical kernel and initrd (the manifest hashes compare equal)
 $RB build /tmp/rustos-cfg-a.rustos >/dev/null
-h1=$(python3 -c "import json;m=json.load(open('$RUSTOS_STATE/generations/1/manifest.json'));print(m['sha256']['kernel'],m['sha256']['initrd.tar'])")
-h3=$(python3 -c "import json;m=json.load(open('$RUSTOS_STATE/generations/3/manifest.json'));print(m['sha256']['kernel'],m['sha256']['initrd.tar'])")
-[ "$h1" = "$h3" ] && ok "reproducible: the same configuration built twice gives identical kernel+initrd hashes" || bad repro "gen1=$h1 gen3=$h3"
+# /etc/generation legitimately differs (it holds the generation number), so compare the kernel hash and every other tar member byte for byte
+same=$(python3 - "$RUSTOS_STATE" <<'PY'
+import sys, tarfile, hashlib, json
+st = sys.argv[1]
+def members(n):
+    t = tarfile.open("%s/generations/%d/initrd.tar" % (st, n))
+    return {m.name: (m.mode, hashlib.sha256(t.extractfile(m).read()).hexdigest()) for m in t.getmembers() if m.isfile() and m.name != "etc/generation"}
+k = lambda n: json.load(open("%s/generations/%d/manifest.json" % (st, n)))["sha256"]["kernel"]
+print("yes" if k(1) == k(3) and members(1) == members(3) and len(members(1)) > 5 else "no")
+PY
+)
+[ "$same" = yes ] && ok "reproducible: the same configuration built twice gives an identical kernel and identical initrd contents (except etc/generation)" || bad repro "builds differ"
 $RB rollback 1 >/dev/null
 $RB verify >/dev/null && ok "verify: hashes match manifests" || bad verify "unexpected mismatch"
 (echo x >> "$RUSTOS_STATE/generations/2/kernel") 2>/dev/null && bad immutable "wrote into a generation" || ok "generation files are read-only"

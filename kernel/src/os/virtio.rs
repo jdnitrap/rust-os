@@ -129,8 +129,9 @@ unsafe fn blk_xfer_locked(dev: usize, sector: u64, write: bool, buf: &mut [u8; 5
     let mut spins = 0u32;
     while core::ptr::read_volatile(uidx) == b.last_used {
         spins += 1;
-        if spins > 200 { sleep_ticks(1); }
-        if spins > 1200 { return false; } // ~10 s
+        // callers may hold IRQs off (FAT write-back runs inside critical sections): only sleep when a timer tick can wake us
+        if spins > 200 && irqs_enabled() { sleep_ticks(1); }
+        if spins > if irqs_enabled() { 1200 } else { 40_000_000 } { return false; } // ~10 s
     }
     b.last_used = b.last_used.wrapping_add(1);
     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
@@ -143,6 +144,11 @@ pub fn blk_read(sector: u64, buf: &mut [u8; 512]) -> bool { blk_xfer(0, sector, 
 pub fn blk_write(sector: u64, buf: &[u8; 512]) -> bool {
     let mut tmp = *buf;
     blk_xfer(0, sector, true, &mut tmp)
+}
+/// Write a sector of data disk `dev`.
+pub fn blk_write_dev(dev: usize, sector: u64, buf: &[u8; 512]) -> bool {
+    let mut tmp = *buf;
+    blk_xfer(dev, sector, true, &mut tmp)
 }
 /// Read a sector of data disk `dev` (0 = the system disk).
 pub fn blk_read_dev(dev: usize, sector: u64, buf: &mut [u8; 512]) -> bool { blk_xfer(dev, sector, false, buf) }

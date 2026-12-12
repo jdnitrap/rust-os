@@ -310,6 +310,11 @@ pub fn mark_dead(i: usize, code: Option<u64>) {
         if parent != i && parent < tasks.len() && tasks[parent].state != T_DEAD && tasks[parent].state != T_REAPED {
             tasks[parent].pending |= 1 << SIGCHLD;
         }
+        // orphans: children of a dying task are adopted by the user-space init if it is alive, otherwise by task 0 (the kernel shell)
+        let heir = (1..tasks.len()).find(|&k| k != i && tasks[k].name == "init" && tasks[k].cr3 != 0 && tasks[k].state != T_DEAD && tasks[k].state != T_REAPED).unwrap_or(0);
+        for k in 0..tasks.len() {
+            if k != i && tasks[k].parent == i && tasks[k].state != T_REAPED { tasks[k].parent = heir; if heir != k { event(EV_SPAWN, k as u64, heir as u64); } }
+        }
         close_all_fds(i);
     }
 }

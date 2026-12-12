@@ -31,6 +31,8 @@ pub enum Fd {
     Tcp(usize),
     /// Read-only file from a mounted volume, read into memory at open (shared between dup'd descriptors).
     Blob { data: alloc::sync::Arc<Vec<u8>>, off: usize },
+    /// Write-opened file on a read-write mounted volume: buffered in memory, written back when the last descriptor closes.
+    Fat { id: usize, off: usize, append: bool },
 }
 
 impl Clone for Fd {
@@ -43,6 +45,7 @@ impl Clone for Fd {
             Fd::Udp(id) => { udp_ref(*id, 1); Fd::Udp(*id) }
             Fd::Tcp(id) => { tcp_ref(*id); Fd::Tcp(*id) }
             Fd::Blob { data, off } => Fd::Blob { data: data.clone(), off: *off },
+            Fd::Fat { id, off, append } => { fatfile_ref(*id); Fd::Fat { id: *id, off: *off, append: *append } }
         }
     }
 }
@@ -54,6 +57,7 @@ impl Drop for Fd {
             Fd::PipeW(id) => pipe_adj(*id, 0, -1),
             Fd::Udp(id) => udp_ref(*id, -1),
             Fd::Tcp(id) => tcp_unref(*id),
+            Fd::Fat { id, .. } => fatfile_unref(*id),
             _ => {}
         }
     }
@@ -112,7 +116,68 @@ pub fn vfs_list() -> Vec<(String, usize)> {
     out
 }
 
+// ---- files open for writing on a mounted FAT volume ----
+struct FatFile { rel: String, buf: Vec<u8>, refs: usize, dirty: bool, gone: bool }
+static mut FATFILES: Vec<Option<FatFile>> = Vec::new();
+fn fatfiles() -> &'static mut Vec<Option<FatFile>> { unsafe { &mut *core::ptr::addr_of_mut!(FATFILES) } }
+
+fn fatfile_ref(id: usize) {
+    let f = irq_save();
+    if let Some(Some(ff)) = fatfiles().get_mut(id) { ff.refs += 1; }
+    irq_restore(f);
+}
+
+fn fatfile_unref(id: usize) {
+    let f = irq_save();
+    let last = match fatfiles().get_mut(id) {
+        Some(slot @ Some(_)) => {
+            let ff = slot.as_mut().unwrap();
+            ff.refs -= 1;
+            if ff.refs == 0 { slot.take() } else { None }
+        }
+        _ => None,
+    };
+    if let Some(ff) = last {
+        if ff.dirty && !ff.gone && !fat_write_file(&ff.rel, &ff.buf) { kprintln!("[FAT] write-back of /{}/{} failed (volume full or error): data lost", MOUNT_POINT, ff.rel); }
+    }
+    irq_restore(f);
+}
+
+/// Number of files open for writing on the mounted volume (umount refuses while any exist).
+pub fn fatfiles_open() -> usize {
+    fatfiles().iter().filter(|s| s.is_some()).count()
+}
+
+fn fatfile_open(rel: &str, append: bool) -> Option<usize> {
+    let f = irq_save();
+    let r = (|| {
+        let t = fatfiles();
+        if let Some(id) = t.iter().position(|s| s.as_ref().map_or(false, |ff| ff.rel == rel && !ff.gone)) {
+            let ff = t[id].as_mut().unwrap();
+            ff.refs += 1;
+            if !append { ff.buf.clear(); ff.dirty = true; }
+            return Some(id);
+        }
+        let existing = fat_stat(rel);
+        if let Some(e) = &existing { if e.is_dir { return None; } }
+        let buf = if append { match &existing { Some(_) => fat_read_path(rel)?, None => Vec::new() } } else { Vec::new() };
+        // create/truncate now: name problems and a full directory are reported at open() time
+        if !append || existing.is_none() { if !fat_write_file(rel, &[]) { return None; } }
+        let ff = FatFile { rel: String::from(rel), buf, refs: 1, dirty: false, gone: false };
+        match t.iter().position(|s| s.is_none()) { Some(i) => { t[i] = Some(ff); Some(i) } None => { t.push(Some(ff)); Some(t.len() - 1) } }
+    })();
+    irq_restore(f);
+    r
+}
+
 pub fn vfs_unlink(name: &str) -> bool {
+    if let Some(rel) = mount_rel(name) {
+        let f = irq_save();
+        let ok = fat_unlink(rel);
+        if ok { for s in fatfiles().iter_mut().flatten() { if s.rel == rel { s.gone = true; } } }
+        irq_restore(f);
+        return ok;
+    }
     mark_dirty();
     let f = irq_save();
     let r = unsafe { (&mut *core::ptr::addr_of_mut!(TMPFS)).remove(name).is_some() };
@@ -125,7 +190,7 @@ pub fn vfs_open(name: &str, flags: u64) -> Option<Fd> {
     if name.is_empty() || name.len() > 64 || is_dir(name) { return None; }
     if flags != 0 && (!writable_path(name) || !is_dir(parent_of(name))) { return None; } // RO system, writable /home /state /tmp
     if let Some(rel) = mount_rel(name) {
-        // mounted volumes are read-only (writable_path() already refused flags != 0 above)
+        if flags != 0 { return fatfile_open(rel, flags == 2).map(|id| Fd::Fat { id, off: 0, append: flags == 2 }); } // only reached when the volume is rw
         let e = fat_stat(rel)?;
         if e.is_dir { return None; }
         let data = fat_read_path(rel)?;
@@ -208,6 +273,7 @@ pub fn fd_read(fd: &mut Fd, buf: &mut [u8]) -> Option<usize> {
             sleep_ticks(1);
         },
         Fd::Tcp(id) => tcp_read(*id, buf),
+        Fd::Fat { .. } => None, // write-only descriptor
         Fd::Blob { data, off } => {
             let n = core::cmp::min(buf.len(), data.len().saturating_sub(*off));
             buf[..n].copy_from_slice(&data[*off..*off + n]);
@@ -242,6 +308,27 @@ pub fn fd_write(fd: &mut Fd, data: &[u8]) -> Option<usize> {
                         Some(data.len())
                     }
                     None => None, // unlinked while open
+                }
+            };
+            irq_restore(f);
+            r
+        }
+        Fd::Fat { id, off, append } => {
+            let f = irq_save();
+            let r = {
+                match fatfiles().get_mut(*id) {
+                    Some(Some(ff)) if !ff.gone => {
+                        if *append { *off = ff.buf.len(); }
+                        let end = *off + data.len();
+                        if end > (32 << 20) { None } else {
+                            if *off > ff.buf.len() { ff.buf.resize(*off, 0); }
+                            if end > ff.buf.len() { ff.buf.resize(end, 0); }
+                            ff.buf[*off..end].copy_from_slice(data);
+                            *off = end; ff.dirty = true;
+                            Some(data.len())
+                        }
+                    }
+                    _ => None,
                 }
             };
             irq_restore(f);
@@ -510,6 +597,7 @@ pub fn list_dir(p: &str) -> Vec<(String, bool, usize)> {
 }
 
 pub fn vfs_mkdir(p: &str) -> bool {
+    if let Some(rel) = mount_rel(p) { return !rel.is_empty() && fat_is_rw() && is_dir(parent_of(p)) && fat_mkdir(rel); }
     mark_dirty();
     if p.is_empty() || !writable_path(p) || is_file(p) || is_dir(p) || !is_dir(parent_of(p)) { return false; }
     let f = irq_save();
@@ -519,6 +607,7 @@ pub fn vfs_mkdir(p: &str) -> bool {
 }
 
 pub fn vfs_rmdir(p: &str) -> bool {
+    if let Some(rel) = mount_rel(p) { return fat_is_rw() && fat_rmdir(rel); }
     mark_dirty();
     if !unsafe { (&*core::ptr::addr_of!(DIRS)).contains(p) } || !list_dir(p).is_empty() { return false; }
     let f = irq_save();
@@ -533,6 +622,7 @@ pub const DEFAULT_DIRS: [&str; 3] = ["home", "state", "tmp"];
 
 /// New files/directories may only be created under these top-level directories.
 fn writable_path(p: &str) -> bool {
+    if let Some(rel) = mount_rel(p) { return fat_is_rw() && !rel.is_empty(); }
     let top = p.split('/').next().unwrap_or("");
     DEFAULT_DIRS.contains(&top) && p != top
 }

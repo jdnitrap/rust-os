@@ -76,6 +76,7 @@ pub fn syscall4(nr: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
     ret
 }
 pub fn getpid() -> u64 { syscall(8, 0, 0, 0) }
+pub fn getppid() -> u64 { syscall(64, 0, 0, 0) }
 /// Grow the heap by n bytes; returns the old break (start of new memory) or None.
 pub fn sbrk(n: u64) -> Option<*mut u8> {
     let r = syscall(9, n, 0, 0);

@@ -55,3 +55,7 @@ pub mod syscall_entry;
 pub use syscall_entry::*;
 pub mod fat;
 pub use fat::*;
+pub mod spin;
+pub use spin::*;
+pub mod smp;
+pub use smp::*;

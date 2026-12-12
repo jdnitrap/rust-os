@@ -32,12 +32,12 @@ Practical order: **soak/flakes → higher-half staged → mounts/crash-window �
 
 1. **Higher-half / drop 1 GiB identity-map ceiling** — biggest soft floor; stage carefully with suite + soak after each stage.
 2. **User/kernel execute separation** — NX exists; identity-map still blurs the line.
-3. **`syscall` entry + real init** — ✅ done: SYSCALL via MSRs (iretq exit by design), user-space `/bin/init` supervisor; generation boots go straight to the login shell. (`sysretq` fast exit and orphan re-parenting remain open under M6.)
+3. **`syscall` entry + real init** — ✅ done: SYSCALL via MSRs (iretq exit by design), user-space `/bin/init` supervisor; generation boots go straight to the login shell. (orphan re-parenting ✅ `orphan`; `sysretq` fast exit remains open under M6.)
 4. **Page-fault / OOM honesty** — ✅ done (`oom*`): bounded processes/fds/sockets, heap sized from RAM, clean refusals, full recovery, no kernel panic; found and fixed a heap-exhaustion design flaw and an O(n²) free path.
 
 ### Storage / VFS
 
-5. **Mounts / multi-FS** — ✅ done: multi-disk block layer + read-only FAT12/16/32 mounted at `/mnt/data` (`fat:*`). Open: writable second FS, runtime mount syscall.
+5. **Mounts / multi-FS** — ✅ done: multi-disk block layer + read-only FAT12/16/32 mounted at `/mnt/data` (`fat:*`). Writable FAT + runtime `mount`/`umount` ✅ (`fatrw:*`, verified by host `fsck.fat`). Open: crash safety of the writable volume, long-name creation.
 6. **Crash window** — shrink or document the ~5 s sync loss; sync-on-critical-path for important files if needed.
 7. **Block layer completeness** — one stable block API (PCI + virtio done directionally); keep virtio-only until metal, API-stable.
 

@@ -59,5 +59,8 @@ syscall number appears in the kernel but not in this table, or the reverse.
 | 61 | sysinfo | buf, cap | - | stable | same text as `status` |
 | 62 | poweroff | | power | stable | flushes the disk first |
 | 63 | reboot | | power | stable | flushes the disk first |
+| 65 | mount | dev, rw | mount | stable | mount FAT data disk `dev` at `/mnt/data`; rw=0 read-only, rw=1 read-write; fails if already mounted |
+| 66 | umount | | mount | stable | fails while files on the volume are open for writing |
+| 64 | getppid | | - | stable | parent pid; a process whose parent exits is adopted by `init` (or the kernel shell) |
 
 Errors are not yet distinguished (single `u64::MAX`); an errno-style code space is a planned ABI v2 item, so programs must treat `u64::MAX` as "failed" only.

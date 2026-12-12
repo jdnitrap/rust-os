@@ -34,10 +34,10 @@ syscall_entry:                       # rcx = user rip, r11 = user rflags, rsp = 
 
 extern "C" { fn syscall_entry(); }
 
-fn wrmsr(msr: u32, v: u64) {
+pub fn wrmsr(msr: u32, v: u64) {
     unsafe { core::arch::asm!("wrmsr", in("ecx") msr, in("eax") v as u32, in("edx") (v >> 32) as u32, options(nomem, nostack)) };
 }
-fn rdmsr(msr: u32) -> u64 {
+pub fn rdmsr(msr: u32) -> u64 {
     let (lo, hi): (u32, u32);
     unsafe { core::arch::asm!("rdmsr", in("ecx") msr, out("eax") lo, out("edx") hi, options(nomem, nostack)) };
     ((hi as u64) << 32) | lo as u64

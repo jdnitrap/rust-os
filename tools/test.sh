@@ -265,6 +265,22 @@ if want fat; then
   grep -E "^(PASS|FAIL)" /tmp/rustos-test-fat.log
 fi
 
+# SMP stage 2: application processors start, and a ticket SpinLock keeps a shared counter exact while 2 / 4 real CPUs hammer it
+for n in 2 4; do
+  RUSTOS_SMP=$n check smp$n "smpstress;;smpstress;;fg sh;;echo alive-on-smp;;forktest;;exit" 3 1.0 "[SMP] $n CPUs online" "stress on $n CPUs: locked counter $((n * 200000)) (expected $((n * 200000))) OK" "alive-on-smp" "8 children, exit status sum=28"
+done
+if [ -z "$ONLY" ] || [[ "smp" =~ $ONLY ]]; then
+  grep -q "MISMATCH\|PANIC\|EXCEPTION" /tmp/rustos-test-smp4.log && { echo "FAIL smp-clean (mismatch/panic under 4 CPUs)"; fail=1; } || echo "PASS smp-clean (no lock violation, panic or exception with 4 CPUs)"
+  lost=$(grep -o "lost [0-9]* updates" /tmp/rustos-test-smp4.log | head -1)
+  echo "INFO smp4 parallelism evidence: unlocked counter $lost (informational; 0 would mean the CPUs never overlapped)"
+fi
+
+# writable second FS: runtime mount rw, create/replace/append/unlink/mkdir/rmdir, verified from the host with fsck.fat + mtools
+if want fatrw; then
+  tools/fatrw-test.sh > /tmp/rustos-test-fatrw.log 2>&1 || fail=1
+  grep -E "^(PASS|FAIL)" /tmp/rustos-test-fatrw.log
+fi
+
 # true higher-half kernel + no low kernel memory anywhere
 check highhalf "vmap;;idprobe;;fg sh;;evilhi low;;evilhi kernel;;evilhi direct;;exit" 3 0.9 "[PAGING] identity map removed; kernel at 0xffffffff80000000+" "kernel code   0xffffffff80" "kernel stack  0xffffffff80" "kernel heap   0xffff8000" "reading the kernel image through its old identity address" "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000000" "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000004" "PAGE FAULT addr=0xffffffff80100000 err=0x0000000000000005" "PAGE FAULT addr=0xffff800000100000 err=0x0000000000000005"
 if want highhalf; then
@@ -280,6 +296,9 @@ if want idleirq; then
   dt=$((t1 - t0)); ds=$((s1 - s0))
   if [ "$o1" = 0 ] && [ $dt -ge 300 ] && [ $dt -le 500 ]; then echo "PASS idleirq (three sleeps: $dt timer ticks, 0 unexplained interrupts; serial IRQs only from typed input: $ds)"; else echo "FAIL idleirq (timer delta $dt, other=$o1, log: /tmp/rustos-test-idleirq.log)"; fail=1; fi
 fi
+
+# orphan re-parenting: a process whose parent exits is adopted (getppid changes from the dead parent to init / the kernel shell)
+check orphan "fg sh;;orphan;;exit" 4 1.5 "orphan: parent before=" "after=0 adopted" "orphan: done"
 
 # ABI hygiene: kernel syscall table == docs/ABI.md
 if want abi; then tools/abi-check.sh || fail=1; fi

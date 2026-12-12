@@ -38,7 +38,7 @@ pub fn run_command(line: &[u8]) {
     let arg_s = core::str::from_utf8(arg).unwrap_or("").trim();
     match cmd {
         b"" => {}
-        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot mounts vmap idprobe status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov autosync events syncfail heaptest frametest wxtext wxrodata wxheap wxstack crash nullderef unmap halt"),
+        b"help" => com1_write_string("commands: help ticks uptime mem frame vec int3 div0 df spawn ps yield sleep ls mkdir cat rm run fg poweroff reboot smpstress mounts mount umount vmap idprobe status dmesg lspci caps ifconfig ping date random sync blkinfo blktest panic doublefree doubleframe ud2 stackov autosync events syncfail heaptest frametest wxtext wxrodata wxheap wxstack crash nullderef unmap halt"),
         b"mem" => {
             unsafe {
                 for i in 0..NREGIONS {
@@ -110,7 +110,18 @@ pub fn run_command(line: &[u8]) {
             kprintln!("page tables   CR3={:#x}", current_root());
         }
         b"idprobe" => spawn("idprobe", idprobe_thread),
+        b"smpstress" => {
+            let (got, want, racy) = smp_stress();
+            kprintln!("[SMP] stress on {} CPUs: locked counter {} (expected {}) {}; unlocked counter {} (lost {} updates)", cpus_online(), got, want, if got == want { "OK" } else { "MISMATCH" }, racy, want.saturating_sub(racy));
+        }
         b"mounts" => kprint!("{}", mounts_string()),
+        b"mount" => {
+            let dev = arg.first().map_or(0, |c| (c.wrapping_sub(b'0')) as usize);
+            let rw = arg.ends_with(b"rw");
+            if dev == 0 || !blk_present_dev(dev) { kprintln!("usage: mount <disk 1..> [rw]   (no such data disk)"); }
+            else { match fat_mount(dev, rw) { Ok(k) => kprintln!("mounted {} (disk {}) at /{} {}", k, dev, MOUNT_POINT, if rw { "read-write" } else { "read-only" }), Err(e) => kprintln!("mount: {}", e) } }
+        }
+        b"umount" => { if fatfiles_open() == 0 && fat_mounted() { fat_umount(); kprintln!("unmounted /{}", MOUNT_POINT); } else { kprintln!("umount: not mounted, or files are open for writing"); } }
         b"events" => events_dump(arg_s.trim().parse().unwrap_or(32)),
         b"autosync" => { AUTOSYNC_ON.store(arg_s.trim() != "off", core::sync::atomic::Ordering::Relaxed); kprintln!("autosync {}", if arg_s.trim() == "off" { "off" } else { "on" }); }
         b"syncfail" => {

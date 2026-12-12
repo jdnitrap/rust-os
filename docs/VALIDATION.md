@@ -139,6 +139,28 @@ Legend: ✅ validated by a test · 🟡 works but weaker than the original wordi
 | compat profile | ✅ | `sec`: generation 2 (compat) pings by default |
 | Not yet | ❌ | per-path caps, device caps, per-program syscall allow-lists, users/auth, binary-compat shim |
 
+## Audit gate result #9 — after writable FAT, runtime mount, orphan re-parenting, idle/ABI/repro checks
+Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate9-full.log`.
+
+**Summary: 192 PASS, 1 FAIL (`sec:nogrow`), exit 1 — not a clean run.** The failure was a stale test assumption, not a kernel bug: `captest` tried to "grow" caps with the literal `127`, which was every capability until the new `mount` capability made the full set `255`. `captest` now passes `0xffffffff` (sets every bit); `sec:caps cannot grow` passes standalone after the fix. The next full gate confirms the whole suite together. Earlier in the same session the first run of this gate set also caught a real test bug in the new reproducible-build check (the initrd embeds `/etc/generation`, so two generations can never be byte-identical): it now compares the kernel hash and every other tar member.
+- New and green in this run: `fatrw:*` (38 checks), `orphan`, `idleirq`, `abi` (no raw user-pointer access outside usermem), `gen:reproducible`.
+
+## Firm ground: writable second filesystem + runtime mount (QEMU)
+| claim | status | proof |
+|---|---|---|
+| FAT12/16/32 volumes can be mounted **read-write at runtime** (`mount <disk> [rw]` / `umount`, syscalls 65/66, new `mount` capability; boot-time mount stays read-only) | ✅ | `fatrw:*remounted read-write`, `fatrw:mount needs the mount capability`, `fatrw:boot-time mount stays read-only` |
+| create, replace, append, unlink, mkdir, rmdir through the normal syscalls and shell redirects | ✅ | `fatrw:*create/replace/append/mkdir/unlink/rmdir` on all three FAT types |
+| the volume stays a valid FAT: **host `fsck.fat` finds it clean** and host `mtools` reads every file the guest wrote (a 150000-byte file byte-for-byte) | ✅ | `fatrw:*fsck.fat…clean`, `fatrw:*host mtools…`, `fatrw:*host reads the 150000-byte copy` |
+| unlinking a long-name file also removes its VFAT fragments (host agrees) | ✅ | `fatrw:*unlinking a long-name file` |
+| names that would need a VFAT long-name entry are refused instead of mangled | ✅ | `fatrw:names needing VFAT long entries are refused` |
+| a bug found on the way: the block poll loop slept with interrupts off (hung forever on the first write) — it now only sleeps when a timer tick can wake it | ✅ | every `fatrw` write |
+| **Not claimed** | ❌ | crash safety (no journal: a power cut mid-write can leave a half-written file or lost clusters; no fsck here); data reaches the disk when the *last* descriptor closes (a file still open at power-off is lost); creating long/mixed-case names; second mount points / `/etc/fstab`; partitions; ext2; seek/permissions |
+
+## Firm ground: orphan re-parenting
+| claim | status | proof |
+|---|---|---|
+| when a process exits its children are adopted by `init` (or the kernel shell when no init runs); new syscall `getppid` | ✅ | `orphan` (grandchild's parent pid changes from the dead parent to the heir) |
+
 ## Audit gate result #8 — after the true higher-half kernel (full `tools/test.sh`, fresh build, unfiltered log)
 Run 2026-12-12 on QEMU 9.1.3. Full log: `docs/obsidian/audit-gate8-full.log` (audit table: `docs/obsidian/audit-gate8-audit.log`).
 
@@ -263,7 +285,7 @@ Firm and green: everything above in this document. The list below is foundation 
 1. ~~Crash-consistent persistence~~ — **done, see the table above.**
 2. **SMP-safe kernel state** (M4/M5): today correctness relies on one CPU + IRQ-disable. Staging: inventory every global (`docs/SMP-INVENTORY.md`), then locks / per-CPU data, then an `-smp 2` soak. *Status: inventory written; locking not started.*
 3. ~~True higher-half kernel link + user address-space cleanup~~ — **done (`highhalf`)**; left under M3: KASLR, raising the 256 GiB direct-map cap.
-4. ~~Mounts / multi-FS VFS~~ — **done for read-only FAT (see above)**; remaining under M7: writable second filesystem, runtime mount syscall, seek, file permissions.
+4. ~~Mounts / multi-FS VFS~~ — **done: read-only and read-write FAT with a runtime mount (see above)**; remaining under M7: crash safety for the writable volume, long-name creation, seek, file permissions.
 5. ~~`syscall` entry and a real init~~ — **done (see above)**; remaining under M6: orphan re-parenting, process groups / job control.
 6. ~~OOM / limit honesty~~ — **done, see the table above.**
 7. **Double-free of a *re-allocated* block** is undetected (M3) — needs an allocation map.

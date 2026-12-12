@@ -23,6 +23,13 @@
 #   2026-12-12  multi-FS: read-only FAT12/16/32 driver + multi-disk block layer + mount hooks (+~270 loc, 4 unsafe, 1 static mut).
 #               At the same time: ONE accessor for the task table / current task (sched.rs: tasks(), current(), cur_task()) replaced ~47
 #               raw dereferences, so unsafe fell 213 -> 181. Budgets ratcheted down accordingly (unsafe 212 -> 190).
-UNSAFE_MAX=190
-STATIC_MUT_MAX=39
-KERNEL_LOC_MAX=5100
+#   2026-12-12  true higher-half kernel (boot stub + linker layout), orphan re-parenting, writable FAT (create/replace/append/unlink/
+#               mkdir/rmdir, runtime mount/umount, mount capability): +~300 loc of the filesystem driver, +2 unsafe (irqs_enabled asm,
+#               boot map), +2 static mut (open-for-write file table, mounted-volume slot; each behind ONE accessor like tasks()).
+#               Budgets: loc 5100 -> 5450, static mut 39 -> 41, unsafe stays 190 (measured 183).
+#   2026-12-12  SMP stage 2: SpinLock (spin.rs: UnsafeCell access + Send/Sync impls, inherent to any lock) and AP bring-up (smp.rs: CPUID,
+#               LAPIC MMIO, trampoline copy, AP entry asm, map_mmio): ~+240 loc, +10 unsafe, no new static mut (all state is atomics or a
+#               SpinLock). Budgets: unsafe 190 -> 196 (measured 194 after deduplicating the MSR helpers), loc 5450 -> 5700.
+UNSAFE_MAX=196
+STATIC_MUT_MAX=41
+KERNEL_LOC_MAX=5700

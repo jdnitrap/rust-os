@@ -76,6 +76,10 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     caps_init();
     entropy_init();
     { let (y, mo, d, h, mi, se) = civil_from_unix(unix_time()); kprintln!("[TIME] {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (rdrand={})", y, mo, d, h, mi, se, RDRAND_OK.load(core::sync::atomic::Ordering::Relaxed) as u8); }
+    {
+        let n = smp_init();
+        if n > 1 { kprintln!("[SMP] {} CPUs online (APs run only kernel test jobs; scheduling and syscalls are boot-CPU only)", n); } else { kprintln!("[SMP] 1 CPU"); }
+    }
     pci_scan();
     if virtio_net_init() {
         let m = nic_mac();
@@ -94,7 +98,7 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         klog_boot_marker();
         spawn("syncd", syncd_thread);
         if blk_present_dev(1) {
-            match fat_mount(1) {
+            match fat_mount(1, false) {
                 Ok(k) => kprintln!("[FS] mounted a {} volume (disk 1) at /{} (read-only)", k, MOUNT_POINT),
                 Err(e) => kprintln!("[FS] disk 1 is not a mountable FAT volume: {}", e),
             }

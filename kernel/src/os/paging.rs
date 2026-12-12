@@ -51,6 +51,26 @@ unsafe fn pte_for(vaddr: u64) -> Option<*mut u64> {
     Some(pt.add(((vaddr >> 12) & 511) as usize))
 }
 
+/// Map one 4 KiB device page (e.g. the local APIC) uncached into the kernel's direct-map window; splits a 2 MiB RAM mapping if one covers it.
+pub fn map_mmio(phys: u64) -> Option<u64> {
+    unsafe {
+        let f = irq_save();
+        let v = p2v(phys);
+        let r = (|| {
+            let root = pptr::<u64>(KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed));
+            let t3 = next_table(root, ((v >> 39) & 511) as usize, 0)?;
+            let t2 = next_table(t3, ((v >> 30) & 511) as usize, 0)?;
+            let _ = next_table(t2, ((v >> 21) & 511) as usize, 0); // creates the page table; None when a 2 MiB page is already there (pte_for splits it)
+            let p = pte_for(v)?;
+            *p = (phys & ADDR_MASK) | P_PRESENT | P_WRITE | F_NX | (1 << 4) | (1 << 3); // PCD | PWT
+            invlpg(v);
+            Some(v)
+        })();
+        irq_restore(f);
+        r
+    }
+}
+
 /// Mark the 4 KiB page containing `vaddr` present/not present. Returns false if unmapped table.
 pub fn set_present(vaddr: u64, present: bool) -> bool {
     unsafe {

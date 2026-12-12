@@ -44,7 +44,7 @@ pub fn mounts_string() -> String {
     let mut s = String::new();
     s.push_str("/            initrd (tar)   ro\n");
     s.push_str("/home        tmpfs          rw  persisted\n/state       tmpfs          rw  persisted\n/tmp         tmpfs          rw  volatile\n");
-    if fat_mounted() { s.push_str(&alloc::format!("/{:<11} {} (disk 1)   ro\n", MOUNT_POINT, fat_kind_name())); }
+    if fat_mounted() { s.push_str(&alloc::format!("/{:<11} {} (disk {})   {}\n", MOUNT_POINT, fat_kind_name(), fat_dev(), if fat_is_rw() { "rw  not journaled" } else { "ro" })); }
     s
 }
 
