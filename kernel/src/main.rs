@@ -93,7 +93,9 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         kprintln!("[GPU] virtio-gpu: {}x{} stride={} fb={:#x}", w, h, s, gpu_fb_phys());
         render_init();
         spawn("render", render_loop);
+        spawn("deck", deck_main);
         kprintln!("[RENDER] window manager and renderer started");
+        kprintln!("[DECK] Deck shell started");
     } else {
         kprintln!("[GPU] no virtio-gpu device");
     }

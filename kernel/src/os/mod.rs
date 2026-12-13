@@ -71,3 +71,5 @@ pub mod render;
 pub use render::*;
 pub mod widgets;
 pub use widgets::*;
+pub mod deck;
+pub use deck::*;

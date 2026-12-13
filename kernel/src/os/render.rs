@@ -2,8 +2,11 @@
 use super::*;
 
 unsafe fn render_desktop(fb: &mut Framebuffer) {
+    // Use Deck shell rendering if available, otherwise generic desktop
+    deck_render(fb);
+
+    // Render windows on top of Deck background
     let windows = winmgr_visible_windows();
-    fb.clear(Color::rgb(0x2a, 0x2a, 0x2a));
     for window in windows {
         render_window(fb, &window);
     }
