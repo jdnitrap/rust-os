@@ -61,3 +61,5 @@ pub mod smp;
 pub use smp::*;
 pub mod gpu;
 pub use gpu::*;
+pub mod raster;
+pub use raster::*;
