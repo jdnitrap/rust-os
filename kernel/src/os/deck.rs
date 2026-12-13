@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 const DECK_BLUE_DARK: Color = Color { r: 0x0a, g: 0x3f, b: 0x7f, a: 255 };     // Dark blue
 const DECK_BLUE_MID: Color = Color { r: 0x1f, g: 0x6f, b: 0xc0, a: 255 };       // Mid blue
 const DECK_BLUE_LIGHT: Color = Color { r: 0x5f, g: 0xaf, b: 0xff, a: 255 };     // Light blue
-const DECK_WHITE: Color = Color { r: 0xf5, g: 0xf5, g: 0xf5, a: 255 };          // Off-white
+const DECK_WHITE: Color = Color { r: 0xf5, g: 0xf5, b: 0xf5, a: 255 };          // Off-white
 const DECK_GRAY: Color = Color { r: 0x2a, g: 0x2a, b: 0x2a, a: 255 };          // Dark gray
 const DECK_ACCENT: Color = Color { r: 0xff, g: 0x9f, b: 0x1f, a: 255 };        // Orange accent
 
@@ -165,10 +165,12 @@ unsafe fn render_deck_branding(fb: &mut Framebuffer) {
 pub extern "C" fn deck_main() {
     deck_init();
 
-    // Create demo windows to show functionality
+    // Spawn system applications as separate tasks
+    spawn("filemgr", filemgr_main);
+
+    // Create demo windows
     deck_create_demo("Welcome", 100, 100);
-    deck_create_demo("File Manager", 450, 150);
-    deck_create_demo("Settings", 250, 350);
+    deck_create_demo("Settings", 700, 150);
 
     // Event loop: process input and update display
     loop {

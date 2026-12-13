@@ -73,3 +73,5 @@ pub mod widgets;
 pub use widgets::*;
 pub mod deck;
 pub use deck::*;
+pub mod filemgr;
+pub use filemgr::*;
