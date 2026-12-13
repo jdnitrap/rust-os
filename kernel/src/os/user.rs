@@ -522,7 +522,7 @@ fn sbrk_rollback(first: u64, upto: u64) {
 fn sys_sbrk(n: u64) -> u64 {
     unsafe {
         let tasks = tasks();
-        let t = &mut tasks[CURRENT];
+        let t = &mut tasks[current()];
         if t.brk == 0 { t.brk = USER_HEAP; }
         let old = t.brk;
         if n == 0 { return old; }
