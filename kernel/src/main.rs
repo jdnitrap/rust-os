@@ -91,16 +91,9 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     if virtio_gpu_init() {
         let (w, h, s) = gpu_dimensions();
         kprintln!("[GPU] virtio-gpu: {}x{} stride={} fb={:#x}", w, h, s, gpu_fb_phys());
-        // Test rasterizer: draw test pattern on framebuffer
-        unsafe {
-            let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
-            fb.clear(Color::BLACK);
-            fb.fill_rect(10, 10, 100, 100, Color::RED);
-            fb.fill_rect(50, 50, 100, 100, Color::GREEN);
-            fb.rect(150, 150, 100, 100, Color::BLUE);
-            DEFAULT_FONT.draw_text(&mut fb, 10, 200, "RustOS Deck", Color::WHITE, Color::BLACK);
-            kprintln!("[RASTER] test pattern drawn");
-        }
+        render_init();
+        spawn("render", render_loop);
+        kprintln!("[RENDER] window manager and renderer started");
     } else {
         kprintln!("[GPU] no virtio-gpu device");
     }

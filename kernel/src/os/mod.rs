@@ -65,3 +65,7 @@ pub mod raster;
 pub use raster::*;
 pub mod input;
 pub use input::*;
+pub mod winmgr;
+pub use winmgr::*;
+pub mod render;
+pub use render::*;
