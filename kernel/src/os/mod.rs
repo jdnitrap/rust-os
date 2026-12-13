@@ -69,3 +69,5 @@ pub mod winmgr;
 pub use winmgr::*;
 pub mod render;
 pub use render::*;
+pub mod widgets;
+pub use widgets::*;
