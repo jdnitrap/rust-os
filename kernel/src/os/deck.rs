@@ -167,10 +167,10 @@ pub extern "C" fn deck_main() {
 
     // Spawn system applications as separate tasks
     spawn("filemgr", filemgr_main);
+    spawn("editor", editor_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);
-    deck_create_demo("Settings", 700, 150);
 
     // Event loop: process input and update display
     loop {

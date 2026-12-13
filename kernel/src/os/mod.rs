@@ -75,3 +75,5 @@ pub mod deck;
 pub use deck::*;
 pub mod filemgr;
 pub use filemgr::*;
+pub mod editor;
+pub use editor::*;
