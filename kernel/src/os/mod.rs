@@ -83,3 +83,5 @@ pub mod sysmon;
 pub use sysmon::*;
 pub mod settings;
 pub use settings::*;
+pub mod browser;
+pub use browser::*;
