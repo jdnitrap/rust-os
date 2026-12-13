@@ -88,6 +88,12 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         kprintln!("[NET] no virtio-net device");
     }
     if nic_present() { spawn("net", net_thread); }
+    if virtio_gpu_init() {
+        let (w, h, s) = gpu_dimensions();
+        kprintln!("[GPU] virtio-gpu: {}x{} stride={} fb={:#x}", w, h, s, gpu_fb_phys());
+    } else {
+        kprintln!("[GPU] no virtio-gpu device");
+    }
     if virtio_blk_init() {
         kprintln!("[BLK] virtio-blk: {} sectors ({} KiB)", blk_sectors(), blk_sectors() / 2);
         for d in 1..MAX_BLK { if blk_present_dev(d) { kprintln!("[BLK] virtio-blk {} (data disk): {} sectors ({} KiB)", d, blk_sectors_dev(d), blk_sectors_dev(d) / 2); } }

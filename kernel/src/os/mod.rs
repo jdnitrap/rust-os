@@ -59,3 +59,5 @@ pub mod spin;
 pub use spin::*;
 pub mod smp;
 pub use smp::*;
+pub mod gpu;
+pub use gpu::*;
