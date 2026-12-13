@@ -74,6 +74,9 @@ pub static mut TASKS: alloc::vec::Vec<Task> = alloc::vec::Vec::new();
 /// Per-CPU current task index. Each CPU has its own CURRENT.
 static CURRENT_PER_CPU: [core::sync::atomic::AtomicUsize; super::smp::MAX_CPUS] = [const { core::sync::atomic::AtomicUsize::new(0) }; super::smp::MAX_CPUS];
 
+/// Lock for scheduler critical section (protects TASKS mutations when multiple CPUs schedule).
+static SCHED_LOCK: SpinLock<()> = SpinLock::new(());
+
 /// The task table: THE place `TASKS` is dereferenced. Single CPU: callers hold IRQs off or are the scheduler itself (SMP plan: this
 /// becomes a lock guard — docs/SMP-INVENTORY.md).
 pub fn tasks() -> &'static mut alloc::vec::Vec<Task> { unsafe { &mut *core::ptr::addr_of_mut!(TASKS) } }
@@ -119,6 +122,7 @@ pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize 
         let new_task = Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, death_tick: 0, collected: false, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), exit_code: 0, parent: current(), pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() };
         let parent_for_event = current();
         let pid = {
+            let _guard = SCHED_LOCK.lock();  // Protect TASKS mutation
             // Reuse a fully reaped slot once nobody can still be waiting for it (zombie semantics):
             // its status was collected by wait(), its parent is gone, or it died more than 30 s ago.
             let tasks = tasks();
@@ -145,36 +149,51 @@ pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize 
 /// Must be called with interrupts disabled.
 pub fn schedule() {
     unsafe {
-        let tasks = tasks();
-        let n = tasks.len();
-        let cur = current();
-        let now = ticks();
-        for i in 0..n {
-            if tasks[i].state == T_SLEEP && tasks[i].wake <= now {
-                tasks[i].state = T_READY;
+        // Hold lock only for TASKS mutations, not for context switch
+        let (old_rsp, new_rsp, next_ktop, next_cr3) = {
+            let _guard = SCHED_LOCK.lock();  // Protect TASKS access
+            let tasks = tasks();
+            let n = tasks.len();
+            let cur = current();
+            let now = ticks();
+
+            // Wake sleeping tasks
+            for i in 0..n {
+                if tasks[i].state == T_SLEEP && tasks[i].wake <= now {
+                    tasks[i].state = T_READY;
+                }
+                if i != cur && tasks[i].state == T_DEAD {
+                    user_free(&mut tasks[i]);
+                    if tasks[i].guard != 0 { set_present(tasks[i].guard, true); tasks[i].guard = 0; }
+                    tasks[i].stack = alloc::vec::Vec::new();
+                    tasks[i].state = T_REAPED;
+                }
             }
-            if i != cur && tasks[i].state == T_DEAD {
-                user_free(&mut tasks[i]);
-                if tasks[i].guard != 0 { set_present(tasks[i].guard, true); tasks[i].guard = 0; }
-                tasks[i].stack = alloc::vec::Vec::new();
-                tasks[i].state = T_REAPED;
+
+            if n < 2 { return; }
+
+            // Find next READY task
+            let mut next = cur;
+            loop {
+                next = (next + 1) % n;
+                if tasks[next].state == T_READY { break; }
+                if next == cur { return; }
             }
-        }
-        if n < 2 { return; }
-        let mut next = cur;
-        loop {
-            next = (next + 1) % n;
-            if tasks[next].state == T_READY { break; }
             if next == cur { return; }
-        }
-        if next == cur { return; }
-        set_current(next);
-        let old = &mut tasks[cur].rsp as *mut u64;
-        let new = tasks[next].rsp;
-        if tasks[next].ktop != 0 { TSS.rsp[0] = tasks[next].ktop; set_syscall_kstack(tasks[next].ktop); }
-        let target = if tasks[next].cr3 != 0 { tasks[next].cr3 } else { KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed) };
+
+            // Update CURRENT and get switch data
+            set_current(next);
+            let old = &mut tasks[cur].rsp as *mut u64 as u64;
+            let new = tasks[next].rsp;
+            (old, new, tasks[next].ktop, tasks[next].cr3)
+        };  // Lock released here
+
+        // Context switch without holding lock
+        let old_ptr = old_rsp as *mut u64;
+        if next_ktop != 0 { TSS.rsp[0] = next_ktop; set_syscall_kstack(next_ktop); }
+        let target = if next_cr3 != 0 { next_cr3 } else { KERNEL_CR3.load(core::sync::atomic::Ordering::Relaxed) };
         if target != current_root() { write_cr3(target); }
-        switch_to(old, new);
+        switch_to(old_ptr, new_rsp);
     }
 }
 
