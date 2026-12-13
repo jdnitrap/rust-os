@@ -68,7 +68,8 @@ impl TextEditor {
         } else if self.cursor_line > 0 {
             // Join with previous line
             let prev_len = self.lines[self.cursor_line - 1].len();
-            self.lines[self.cursor_line - 1].push_str(&self.lines[self.cursor_line]);
+            let curr_line = self.lines[self.cursor_line].clone();
+            self.lines[self.cursor_line - 1].push_str(&curr_line);
             self.lines.remove(self.cursor_line);
             self.cursor_line -= 1;
             self.cursor_col = prev_len;

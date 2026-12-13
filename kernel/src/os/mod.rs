@@ -81,3 +81,5 @@ pub mod terminal;
 pub use terminal::*;
 pub mod sysmon;
 pub use sysmon::*;
+pub mod settings;
+pub use settings::*;

@@ -15,7 +15,7 @@ impl SysMonitor {
     }
 
     pub fn get_memory_used(&self) -> u32 {
-        50 + ((ticks() / 100) % 20)
+        (50 + ((ticks() / 100) % 20)) as u32
     }
 }
 

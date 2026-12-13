@@ -170,6 +170,7 @@ pub extern "C" fn deck_main() {
     spawn("editor", editor_main);
     spawn("terminal", terminal_main);
     spawn("sysmon", sysmon_main);
+    spawn("settings", settings_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);
