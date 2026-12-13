@@ -260,7 +260,7 @@ pub fn run_command(line: &[u8]) {
                 com1_write_string(" ");
                 com1_write_string(t.name);
                 com1_write_string(match t.state { T_READY => " ready", T_DEAD => " dead", T_SLEEP => " sleeping", _ => " reaped" });
-                if i == CURRENT { com1_write_string(" (current)"); }
+                if i == current() { com1_write_string(" (current)"); }
                 com1_write_string("\n");
             }
             irq_restore(f);

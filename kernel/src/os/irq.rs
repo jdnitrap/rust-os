@@ -97,10 +97,10 @@ pub extern "C" fn exception_handler(f: &mut TrapFrame) {
     com1_write_hex(rip);
     com1_write_string("\n");
     unsafe {
-        if CURRENT != 0 {
+        if current() != 0 {
             // kill only the faulting thread and switch away (never returns here)
             event(EV_FAULT, CURRENT as u64, if vec == 14 { read_cr2() } else { rip });
-            mark_dead(CURRENT, Some(139));
+            mark_dead(current(), Some(139));
             com1_write_string("thread killed\n");
             // switch away for good; if nothing else is runnable yet, idle (IF=1) until something is
             loop {

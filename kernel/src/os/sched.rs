@@ -71,14 +71,18 @@ pub struct Task {
 
 pub static mut TASKS: alloc::vec::Vec<Task> = alloc::vec::Vec::new();
 
+/// Per-CPU current task index. Each CPU has its own CURRENT.
+static CURRENT_PER_CPU: [core::sync::atomic::AtomicUsize; super::smp::MAX_CPUS] = [const { core::sync::atomic::AtomicUsize::new(0) }; super::smp::MAX_CPUS];
+
 /// The task table: THE place `TASKS` is dereferenced. Single CPU: callers hold IRQs off or are the scheduler itself (SMP plan: this
 /// becomes a lock guard — docs/SMP-INVENTORY.md).
 pub fn tasks() -> &'static mut alloc::vec::Vec<Task> { unsafe { &mut *core::ptr::addr_of_mut!(TASKS) } }
-/// Index of the running task.
-pub fn current() -> usize { unsafe { CURRENT } }
-/// The running task.
+/// Index of the running task on this CPU.
+pub fn current() -> usize { CURRENT_PER_CPU[super::smp::cpu_id()].load(core::sync::atomic::Ordering::Relaxed) }
+/// Set the current task index on this CPU.
+fn set_current(task_id: usize) { CURRENT_PER_CPU[super::smp::cpu_id()].store(task_id, core::sync::atomic::Ordering::Relaxed); }
+/// The running task on this CPU.
 pub fn cur_task() -> &'static mut Task { let c = current(); &mut tasks()[c] }
-pub static mut CURRENT: usize = 0;
 pub const SIGINT: u32 = 2;
 pub const SIGKILL: u32 = 9;
 pub const SIGUSR1: u32 = 10;
@@ -112,8 +116,8 @@ pub fn spawn_arg(name: &'static str, entry: extern "C" fn(), arg: u64) -> usize 
         for i in 0..6 { *w.add(i) = 0; }
         *w.add(3) = entry as u64;                         // r12 (pop order: r15 r14 r13 r12 rbp rbx)
         *w.add(6) = task_trampoline as u64;               // return address
-        let new_task = Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, death_tick: 0, collected: false, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), exit_code: 0, parent: CURRENT, pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() };
-        let parent_for_event = CURRENT;
+        let new_task = Task { rsp, state: T_READY, name, stack, wake: 0, guard, ktop: top, arg,  cr3: 0, brk: 0, caps: 0xffff_ffff, denied_logged: 0, death_tick: 0, collected: false, cwd: alloc::string::String::new(), in_kernel: true, killed: false, fds: alloc::vec::Vec::new(), exit_code: 0, parent: current(), pending: 0, handlers: [0; 32], restorer: 0, cmdline: alloc::string::String::new() };
+        let parent_for_event = current();
         let pid = {
             // Reuse a fully reaped slot once nobody can still be waiting for it (zombie semantics):
             // its status was collected by wait(), its parent is gone, or it died more than 30 s ago.
@@ -143,7 +147,7 @@ pub fn schedule() {
     unsafe {
         let tasks = tasks();
         let n = tasks.len();
-        let cur = CURRENT;
+        let cur = current();
         let now = ticks();
         for i in 0..n {
             if tasks[i].state == T_SLEEP && tasks[i].wake <= now {
@@ -164,7 +168,7 @@ pub fn schedule() {
             if next == cur { return; }
         }
         if next == cur { return; }
-        CURRENT = next;
+        set_current(next);
         let old = &mut tasks[cur].rsp as *mut u64;
         let new = tasks[next].rsp;
         if tasks[next].ktop != 0 { TSS.rsp[0] = tasks[next].ktop; set_syscall_kstack(tasks[next].ktop); }
@@ -184,7 +188,7 @@ pub fn yield_now() {
 pub extern "C" fn task_exit() {
     unsafe {
         let f = irq_save();
-        mark_dead(CURRENT, None);
+        mark_dead(current(), None);
         irq_restore(f);
     }
     loop {
@@ -273,7 +277,7 @@ pub fn kill_task(i: usize) -> bool {
             if t.state == T_SLEEP { t.state = T_READY; }
         } else {
             mark_dead(i, Some(128 + 9));
-            if i == CURRENT { RESCHED.store(true, core::sync::atomic::Ordering::Relaxed); }
+            if i == current() { RESCHED.store(true, core::sync::atomic::Ordering::Relaxed); }
         }
         true
     }

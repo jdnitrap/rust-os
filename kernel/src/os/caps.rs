@@ -68,7 +68,7 @@ pub fn required_cap(nr: u64, a1: u64, a3: u64, me: usize) -> u32 {
 /// Require `need` for the current process (audited once per capability). Kernel threads are trusted.
 pub fn cap_require(need: u32, nr: u64) -> bool {
     unsafe {
-        let me = CURRENT;
+        let me = current();
         let t = &mut tasks()[me];
         if t.cr3 == 0 || need == 0 || t.caps & need == need { return true; }
         if t.denied_logged & need != need {

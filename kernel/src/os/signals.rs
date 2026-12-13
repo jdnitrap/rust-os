@@ -53,7 +53,7 @@ pub fn send_signal(i: usize, sig: u32) -> bool {
 
 fn die_now(sig: u32) -> ! {
     unsafe {
-        mark_dead(CURRENT, Some(128 + sig as u64));
+        mark_dead(current(), Some(128 + sig as u64));
         loop {
             schedule();
             core::arch::asm!("sti", "hlt", "cli", options(nostack));
@@ -75,7 +75,7 @@ fn user_ok(ptr: u64, len: u64) -> bool {
 /// Called with IRQs off right before returning to ring 3 with trap frame `f`.
 pub fn deliver_signals(f: &mut TrapFrame) {
     unsafe {
-        let me = CURRENT;
+        let me = current();
         loop {
             let tasks = tasks();
             let t = &mut tasks[me];
@@ -107,7 +107,7 @@ pub fn deliver_signals(f: &mut TrapFrame) {
 /// sigreturn: restore the TrapFrame that deliver_signals saved at the current user rsp.
 pub fn sys_sigreturn(f: &mut TrapFrame) -> u64 {
     let sz = core::mem::size_of::<TrapFrame>() as u64;
-    if !user_ok(f.rsp, sz) { unsafe { mark_dead(CURRENT, Some(128 + 11)); } die_now(11); }
+    if !user_ok(f.rsp, sz) { unsafe { mark_dead(current(), Some(128 + 11)); } die_now(11); }
     let saved: TrapFrame = unsafe { core::ptr::read(f.rsp as *const TrapFrame) };
     if saved.rip < USER_LO || saved.rip >= USER_HI || saved.rsp < USER_LO || saved.rsp >= USER_HI {
         die_now(11);

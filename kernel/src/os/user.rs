@@ -115,7 +115,7 @@ extern "C" fn user_entry() {
     unsafe {
         irq_save(); // interrupts stay off until iretq loads IF=1
         let tasks = tasks();
-        let me = CURRENT;
+        let me = current();
         let args = alloc::boxed::Box::from_raw(tasks[me].arg as *mut ExecArgs);
         let root = match new_address_space() { Some(r) => r, None => { com1_write_string("exec: out of memory\n"); task_exit(); return; } };
         tasks[me].cr3 = root;
@@ -545,7 +545,7 @@ extern "C" fn fork_child_entry() {
     unsafe {
         irq_save();
         let tasks = tasks();
-        let me = CURRENT;
+        let me = current();
         let b = alloc::boxed::Box::from_raw(tasks[me].arg as *mut TrapFrame);
         let local = *b;
         drop(b);
@@ -557,7 +557,7 @@ extern "C" fn fork_child_entry() {
 /// fork(): duplicate the calling user process. Child returns 0, parent returns the child pid.
 fn sys_fork(f: &TrapFrame) -> u64 {
     unsafe {
-        let me = CURRENT;
+        let me = current();
         let tasks = tasks();
         if tasks[me].cr3 == 0 { return u64::MAX; }
         let root = match new_address_space() { Some(r) => r, None => return u64::MAX };
@@ -605,7 +605,7 @@ fn sys_exec(f: &mut TrapFrame, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
     let data = match fs_find(&path) { Some(d) => d, None => return u64::MAX };
     unsafe {
         let tasks = tasks();
-        let me = CURRENT;
+        let me = current();
         let root = match new_address_space() { Some(r) => r, None => return u64::MAX };
         let entry = match load_elf(root, data) {
             Ok(e) if setup_stack(root) => e,
