@@ -116,7 +116,7 @@ if tools/audit.sh --check > /tmp/rustos-audit.log 2>&1; then echo "PASS audit ($
 # ---- networking (QEMU user-mode net: guest 10.0.2.15, host = 10.0.2.2) ----
 mkdir -p /tmp/rustos-httpdir; printf 'hello from the host web server\nline two\n' > /tmp/rustos-httpdir/test.txt
 python3 tools/udp-echo-server.py 17007 300 >/dev/null 2>&1 & NET_UDP=$!
-(cd /tmp/rustos-httpdir && exec python3 -m http.server 18080 --bind 127.0.0.1 >/tmp/rustos-httpserver.log 2>&1) & NET_HTTP=$!
+(cd /tmp/rustos-httpdir && exec python3 -m http.server 18080 --bind 0.0.0.0 >/tmp/rustos-httpserver.log 2>&1) & NET_HTTP=$!
 sleep 1
 check net "fg sh;;ifconfig;;ping 10.0.2.2;;udpecho 10.0.2.2 17007 hello from rustos;;nslookup localhost;;exit" 6 2.0 "ip=10.0.2.15" "mask=255.255.255.0 gw=10.0.2.2" "4/4 replies" "ECHO:hello from rustos" "localhost -> 127.0.0.1"
 check tcp "fg sh;;httpget 10.0.2.2 18080 /test.txt;;httpget 10.0.2.2 18080 /nosuch;;httpget 10.0.2.2 1 /x;;httpget 10.0.2.2 18080 /test.txt | wc;;exit" 6 2.5 "HTTP/1.0 200 OK" "hello from the host web server" "line two" "HTTP/1.0 404 File not found" "httpget: connect failed" "[httpget:"
