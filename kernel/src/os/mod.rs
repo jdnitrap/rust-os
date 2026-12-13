@@ -63,3 +63,5 @@ pub mod gpu;
 pub use gpu::*;
 pub mod raster;
 pub use raster::*;
+pub mod input;
+pub use input::*;

@@ -150,9 +150,9 @@ impl BitmapFont {
         bg: Color,
     ) {
         let glyph = self.get_glyph(ch);
-        for gy in 0..8 {
-            for gx in 0..8 {
-                let bit = (glyph[gy] >> (7 - gx)) & 1;
+        for gy in 0..8u32 {
+            for gx in 0..8u32 {
+                let bit = (glyph[gy as usize] >> (7 - gx)) & 1;
                 let color = if bit != 0 { fg } else { bg };
                 fb.set_pixel(x + gx, y + gy, color);
             }
