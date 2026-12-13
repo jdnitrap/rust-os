@@ -77,3 +77,5 @@ pub mod filemgr;
 pub use filemgr::*;
 pub mod editor;
 pub use editor::*;
+pub mod terminal;
+pub use terminal::*;

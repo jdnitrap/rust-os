@@ -168,6 +168,7 @@ pub extern "C" fn deck_main() {
     // Spawn system applications as separate tasks
     spawn("filemgr", filemgr_main);
     spawn("editor", editor_main);
+    spawn("terminal", terminal_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);
