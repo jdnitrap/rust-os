@@ -5,17 +5,17 @@
     # Rust/llvm/grub stay on 24.05 + rust-overlay pin for reproducibility.
     nixpkgs.url = "github:nixos/nixpkgs/nixos-24.05";
     # Newer QEMU so in-shell runs match modern hosts better (still invoked with a clean env).
-    nixpkgs-qemu.url = "github:nixos/nixpkgs/nixos-24.11";
+    
     flake-utils.url = "github:numtide/flake-utils";
     rust-overlay.url = "github:oxalica/rust-overlay";
   };
 
-  outputs = { self, nixpkgs, nixpkgs-qemu, flake-utils, rust-overlay }:
+  outputs = { self, nixpkgs, flake-utils, rust-overlay }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
-        pkgsQemu = import nixpkgs-qemu { inherit system; };
+        
         rustToolchain = pkgs.rust-bin.nightly."2025-08-01".default.override {
           targets = [ "x86_64-unknown-none" ];
           extensions = [ "rust-src" "llvm-tools-preview" ];
@@ -32,7 +32,7 @@
             xorriso
             mtools
             grub2
-            pkgsQemu.qemu
+            (qemu.override { alsaSupport = false; })
           ];
 
           shellHook = ''
