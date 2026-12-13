@@ -85,3 +85,5 @@ pub mod settings;
 pub use settings::*;
 pub mod browser;
 pub use browser::*;
+pub mod fileops;
+pub use fileops::*;

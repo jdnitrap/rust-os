@@ -33,7 +33,7 @@ impl Browser {
             self.content.push("Full web support coming soon.".into());
         } else {
             self.content.push("=== 404 Not Found ===".into());
-            self.content.push(&alloc::format!("Page '{}' not available", url));
+            self.content.push(alloc::format!("Page '{}' not available", url));
         }
     }
 
