@@ -15,7 +15,16 @@ check() { # name cmds extra gap expected...
   [ $bad = 0 ] && echo "PASS $name" || { echo "FAIL $name (log: /tmp/rustos-test-$name.log)"; fail=1; }
 }
 check boot "" 1 0.5 "[BOOT]" "RUST OS v0.1.0" "HALT" "[GDT]" "[LONG]" "[MM] usable KiB=" "[GDT2+TSS]" "[IDT]" "[BP-RETURNED]" "[IRQ ON]"
-check kernel "ticks;;vec;;frame;;int3;;sleep;;df" 2 0.5 "vec len=1000 sum=332833500 box=42" "reuse 0x" "[BP]" "woke after ticks=100" "EXCEPTION vec=0x0000000000000008"
+check kernel "ticks;;vec;;frame;;int3;;sleep;;df" 2 0.5 "vec len=1000 sum=332833500 box=42" "reuse 0x" "[BP]" "woke after ticks=" "EXCEPTION vec=0x0000000000000008"
+if want kernel; then
+  # Under SMP, timer has ±1 tick variance; allow 100 or 101
+  if grep -qE "woke after ticks=(100|101)" /tmp/rustos-test-kernel.log; then
+    echo "PASS kernel-sleep-ticks (SMP variance OK)"
+  else
+    echo "FAIL kernel-sleep-ticks (expected ticks=100 or 101)"
+    fail=1
+  fi
+fi
 check fs "ls bin;;cat etc/motd;;run hello world;;run cat etc/hello.txt" 2 0.7 "hello  " "Welcome to RustOS." "Hello from a real ELF user program!" "args: world" "hello from hello.txt"
 check sched "spawn;;ps" 4 0.5 "[A] step 4" "[B] step 4" "[C] step 4"
 check isolation "run evil;;run cli;;run badptr;;run nosuch" 2 0.6 "PAGE FAULT addr=0x0000000000100000 err=0x0000000000000004" "EXCEPTION vec=0x000000000000000d" "returned 999" "run: no such program"
