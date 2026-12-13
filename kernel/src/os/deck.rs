@@ -169,6 +169,7 @@ pub extern "C" fn deck_main() {
     spawn("filemgr", filemgr_main);
     spawn("editor", editor_main);
     spawn("terminal", terminal_main);
+    spawn("sysmon", sysmon_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);
