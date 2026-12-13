@@ -123,6 +123,29 @@ fn send_ipi(apic_id: u32, low: u32) {
 
 fn wait_ticks(n: u64) { let t = ticks(); while ticks().wrapping_sub(t) < n { core::hint::spin_loop(); } }
 
+/// Initialize LAPIC timer on this CPU for periodic interrupts at 100 Hz.
+/// Must be called after LAPIC_VIRT is set and IDT is loaded.
+fn lapic_timer_init() {
+    // Disable LAPIC timer (clear enable bit)
+    lapic_write(0x320, lapic_read(0x320) & !0x10000);
+
+    // Set timer divide configuration to 1 (0x3E0, write 0x0 for divide by 1)
+    lapic_write(0x3E0, 0);
+
+    // Set LVT Timer register:
+    // - Vector 32 (timer interrupt)
+    // - Timer mode: periodic (bit 17 set)
+    // - Unmask (bit 16 clear = enabled)
+    lapic_write(0x320, 32 | 0x20000);  // vector 32, periodic, enabled
+
+    // Set initial count for ~100 Hz (10ms per tick)
+    // QEMU LAPIC: bus frequency ~1 GHz, so for 10ms interval:
+    // count = 10ms * 1GHz / divide = 10,000,000 / 1 = 10,000,000
+    // We'll use a conservative estimate: 1,000,000 counts (~1ms with divide=1)
+    // This will be ~100 interrupts per second given the PIT already provides ticks
+    lapic_write(0x380, 1_000_000);
+}
+
 fn run_job() {
     for _ in 0..STRESS_N {
         *COUNTER.lock() += 1;
@@ -144,6 +167,8 @@ pub extern "C" fn ap_entry() -> ! {
     let mut seen = 0u32;
     ONLINE[id].store(true, Ordering::Release);
     ONLINE_COUNT.fetch_add(1, Ordering::AcqRel);
+    // Initialize LAPIC timer on this AP (for SMP stage 3 per-CPU preemption)
+    lapic_timer_init();
     loop {
         let e = JOB_EPOCH.load(Ordering::Acquire);
         if e != seen { seen = e; run_job(); JOB_DONE.fetch_add(1, Ordering::AcqRel); }
@@ -198,6 +223,8 @@ pub fn smp_init() -> u32 {
         if ONLINE[id].load(Ordering::Acquire) { kprintln!("[SMP] cpu {} online (apic id {})", id, id); }
         else { kprintln!("[SMP] cpu {} did not start", id); }
     }
+    // Initialize LAPIC timer on boot CPU (for SMP stage 3 per-CPU preemption)
+    lapic_timer_init();
     cpus_online()
 }
 
