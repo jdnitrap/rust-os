@@ -25,17 +25,20 @@ This is **expected and correct**. Boxes is designed for desktop VMs (Windows, Li
 
 ```bash
 cd /home/John/github-projects/rustos/rust-os-build
-nix develop --impure --no-update-lock-file
 tools/build.sh           # Ensure kernel.iso is fresh
-tools/qemu-gui.sh        # Boot with VirtIO-GPU + display
+tools/qemu-gui.sh        # Boot with VirtIO-GPU + display attempt
 ```
 
 This script:
-- ✅ Adds `-device virtio-gpu-pci` (matches `kernel/src/os/gpu.rs`)
-- ✅ Enables `-display gtk` (or fallback to SDL/curses)
+- ✅ Uses `-cdrom kernel.iso -boot d` (correct ISO boot path, like qemu-run.sh)
+- ✅ Adds `-device virtio-gpu-pci` (requests GPU device)
+- ✅ Attempts `-display gtk` (or fallback if X11 unavailable)
 - ✅ Allocates 512M RAM
 - ✅ Keeps serial console for kernel logs
 - ✅ Preserves networking (virtio-net DHCP)
+- ✅ Runs in clean `env -i` to avoid nix glibc conflicts
+
+**Note:** VirtIO-GPU device may not appear on all hosts (see troubleshooting below).
 
 **Expected output on serial:**
 ```
@@ -90,14 +93,23 @@ virt-manager
 
 ### "Still showing text-only in QEMU window"
 
+**Reality:** Even with `-device virtio-gpu-pci`, the GPU device may not appear. This is **normal** in many test environments (CI, containerized hosts, nix shells with partial QEMU builds).
+
 **Check 1: Verify VirtIO-GPU is present**
 ```bash
 # In kernel shell:
-> lspci | grep -i gpu
+> lspci
 ```
-Should show `00:02.0 Display controller: Red Hat, Inc. Virtio GPU`
 
-If not seen, QEMU didn't add the device. Restart with `-device virtio-gpu-pci`.
+Look for a line like:
+```
+00:02.0 Display controller: Red Hat, Inc. Virtio GPU
+```
+
+If you see it, Deck GUI layer should initialize. If not seen:
+- VirtIO-GPU not supported in this QEMU build
+- Or: QEMU device was silently dropped due to build/driver issues
+- **This is acceptable.** Fall back to serial-only boot (always works).
 
 **Check 2: Check kernel serial for GPU errors**
 ```
@@ -132,18 +144,24 @@ tools/qemu-gui.sh
 # Option 2: Fallback to text-only (always works)
 tools/qemu-run.sh "help" 1
 
-# Option 3: Manual QEMU with minimal options
+# Option 3: Manual QEMU with minimal options (matches qemu-gui.sh)
 qemu-system-x86_64 \
+    -cdrom kernel.iso \
+    -boot d \
     -m 512M \
-    -kernel kernel.iso \
+    -smp 1 \
     -enable-kvm \
     -device virtio-gpu-pci \
-    -display curses \
+    -display none \
     -serial stdio \
+    -device virtio-net-pci,netdev=net0 \
+    -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
     -audiodev none,id=noaudio
 ```
 
-If none work, file an issue. The kernel supports VirtIO-GPU; boot failures are usually environment-related.
+**Important:** Use `-cdrom kernel.iso -boot d` (not `-kernel`). The ISO is a GRUB bootloader; use CDROM boot path.
+
+If VirtIO-GPU device doesn't appear in `lspci`, it's likely not supported in this QEMU build. File an issue if needed; text-only boot always works.
 
 ---
 
