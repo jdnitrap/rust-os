@@ -145,33 +145,52 @@ fn init_bochs_fb() -> Option<Gpu> {
     if let Some(_d) = pci_find(0x1234, 0x1111) {
         unsafe {
             // Read actual VBE register values from Bochs/STDVGA
-            let width = vbe_read(1);       // VBE_DISPI_INDEX_XRES
-            let height = vbe_read(2);      // VBE_DISPI_INDEX_YRES
-            let bpp = vbe_read(3);         // VBE_DISPI_INDEX_BPP
-            let virt_width = vbe_read(6);  // VBE_DISPI_INDEX_VIRT_WIDTH (pitch in pixels)
+            let vbe_id = vbe_read(0);        // VBE_DISPI_INDEX_ID - should be 0xB0C0+ for Bochs
+            let width = vbe_read(1);         // VBE_DISPI_INDEX_XRES
+            let height = vbe_read(2);        // VBE_DISPI_INDEX_YRES
+            let bpp = vbe_read(3);           // VBE_DISPI_INDEX_BPP
+            let enable = vbe_read(4);        // VBE_DISPI_INDEX_ENABLE
+            let bank = vbe_read(5);          // VBE_DISPI_INDEX_BANK (deprecated)
 
-            // If VBE registers are uninitialized, use safe defaults
-            let (w, h, vw) = if width == 0 || height == 0 {
-                (1024, 768, 1024)
+            com1_write_string("[GPU] Bochs VBE: id=");
+            com1_write_hex(vbe_id as u64);
+            com1_write_string(" xres=");
+            com1_write_hex(width as u64);
+            com1_write_string(" yres=");
+            com1_write_hex(height as u64);
+            com1_write_string(" bpp=");
+            com1_write_hex(bpp as u64);
+            com1_write_string(" enable=");
+            com1_write_hex(enable as u64);
+            com1_write_string(" bank=");
+            com1_write_hex(bank as u64);
+            com1_write_string("\n");
+
+            // Use defaults if registers are uninitialized
+            // QEMU Bochs defaults: 1024x768 32-bit (BGRX8888)
+            let (w, h, bpp_final) = if width == 0 || height == 0 {
+                (1024u32, 768u32, 32u32)
             } else {
-                (width as u32, height as u32, virt_width as u32)
+                (width as u32, height as u32, if bpp == 0 { 32 } else { bpp as u32 })
             };
 
-            // Calculate stride in bytes: virt_width * (bpp / 8)
-            let bytes_per_pixel = if bpp > 0 { ((bpp + 7) / 8) as u32 } else { 4 };
-            let stride = vw * bytes_per_pixel;
+            // Calculate stride: Bochs always uses linear stride (width * bytes_per_pixel)
+            let bytes_per_pixel = (bpp_final + 7) / 8;
+            let stride = w * bytes_per_pixel;
 
             // Use real QEMU Bochs framebuffer location (0xfd000000, device memory)
             let fb_phys = 0xfd000000u64;
 
-            com1_write_string("[GPU] Bochs VBE: ");
+            com1_write_string("[GPU] Bochs FB: ");
             com1_write_hex(w as u64);
             com1_write_string("x");
             com1_write_hex(h as u64);
-            com1_write_string(" bpp=");
-            com1_write_hex(bpp as u64);
-            com1_write_string(" stride=");
+            com1_write_string(" ");
+            com1_write_hex(bpp_final as u64);
+            com1_write_string("bpp stride=");
             com1_write_hex(stride as u64);
+            com1_write_string(" fb=");
+            com1_write_hex(fb_phys);
             com1_write_string("\n");
 
             return Some(Gpu {
