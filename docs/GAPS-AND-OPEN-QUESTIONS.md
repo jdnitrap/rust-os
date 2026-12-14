@@ -16,9 +16,10 @@ This is not a milestone list. Schedule stays in [`milestones.md`](milestones.md)
 - Improvements / “better than Linux” + daily-driver product goal
 - NixOS-*feeling* `configuration.*`-style generations with **Nix optional / guest Nix-free**
 - Secure OOTB (**strict**) vs **compat** profiles
-- Dual-AI roles; Claude free rein; **no commit/push** without John’s OK
+- Dual-AI roles; Claude free rein; **no commit/push** without John’s OK (unless he waives for a stretch)
 - QEMU proof culture (`tools/test.sh`, [`VALIDATION.md`](VALIDATION.md))
 - Early hardware intuition: spare PC, USB boot, USB–serial preferred; don’t wipe disks
+- **Full steam (2026-12-13):** Deck/GUI weeks authorized alongside firm-ground — [`CURRENT.md`](CURRENT.md), [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md)
 
 ---
 
@@ -49,7 +50,7 @@ This is not a milestone list. Schedule stays in [`milestones.md`](milestones.md)
 
 These are **not forgotten** — they are hard and correctly late:
 
-- Real hardware variety, Wi-Fi, GPU, GUI (M16–M19)
+- Real hardware variety, Wi-Fi (M16+); GPU/GUI **opened early** under full steam (track in `STAGES-AND-WEEKS.md` / M17–M18)
 - Primary daily driver replacing NixOS (M14)
 - Wide package ecosystems (explicit non-goal for M15)
 

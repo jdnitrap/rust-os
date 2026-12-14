@@ -2,7 +2,7 @@
 # "Feels real" proof: edit config -> build -> boot straight into the login shell -> work -> poweroff -> roll back -> roll forward,
 # with /home surviving on a separate disk image across generations and cold boots.
 cd "$(dirname "$0")/.."
-export RUSTOS_STATE=/tmp/rustos-daily-state RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+export RUSTOS_STATE=/tmp/rustos-daily-state RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"; fail=0
 ok() { echo "PASS daily:$1"; }
 bad() { echo "FAIL daily:$1 ($2)"; fail=1; }

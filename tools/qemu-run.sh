@@ -5,7 +5,7 @@
 # Always runs QEMU in a clean env so nix-shell LD_LIBRARY_PATH cannot mix with a
 # host qemu (the old glibc ABI failure). Prefers $RUSTOS_QEMU from `nix develop`.
 set -euo pipefail
-B="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+B="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 IFS=$'\n' read -d '' -ra CA <<< "${1//;;/$'\n'}" || true
 EXTRA="${2:-2}"; GAP="${3:-0.6}"
 

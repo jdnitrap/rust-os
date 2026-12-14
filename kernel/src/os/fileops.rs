@@ -1,5 +1,6 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
+use alloc::vec;
 
 pub struct FileHandle {
     pub path: alloc::string::String,

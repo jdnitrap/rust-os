@@ -1,5 +1,7 @@
 # Rust OS Architecture
 
+> **Note:** Module paths below (`arch/`, `mm/`, …) are the **original scaffold sketch**. As-built code lives mainly under `kernel/src/os/` (including GPU/Deck under full steam). Prefer [`CURRENT.md`](CURRENT.md), [`VALIDATION.md`](VALIDATION.md), and the tree itself for layout.
+
 ## Overview
 
 A complete operating system kernel written entirely in Rust, targeting x86_64 with QEMU emulation. Designed from first principles as a real, usable OS — not a Linux clone, but Rust OS: its own design built on proven OS principles and leveraging Rust's memory safety guarantees.

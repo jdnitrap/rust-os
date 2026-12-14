@@ -43,7 +43,7 @@ They are not two competing checklists. Improvements are **constraints and goals*
 | Tiny ABI / unsafe budget | Continuous; review at each checkpoint |
 
 ### Free rein vs philosophy
-Claude may read this file for direction while finishing the **M0–M7 open list**. He should **not** jump to M8–M19 (or GUI/Wi-Fi/GPU) until John opens that milestone. Philosophy guides work; it does not jump the queue.
+Claude may read this file for philosophy anytime. **John (2026-12-13): full steam ahead** includes Deck/GUI weeks (`STAGES-AND-WEEKS.md`) while keeping firm-ground quality (multi-core, big RAM, honest VALIDATION). Metal/Wi-Fi still wait for an explicit open. Philosophy guides work; `CURRENT.md` is the active queue.
 
 ---
 

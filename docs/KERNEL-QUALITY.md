@@ -3,7 +3,9 @@
 Scope: the **kernel** (`kernel/src/`), not userspace. Measured by `tools/audit.sh` and enforced as budgets (`docs/UNSAFE-BUDGET.txt`).
 Not a Linux clone: smaller trusted core, safer defaults, explicit invariants, proof for every claim.
 
-## Measured today (tools/audit.sh)
+> **Re-run `tools/audit.sh` for live numbers.** Full-steam GUI grew the trusted kernel (Deck/GPU in `os/`); budgets were rebaselined in `UNSAFE-BUDGET.txt` (2026-12-13). Long-term: move UI to userspace to shrink the TCB again. Table below is a **historical snapshot** from the pre-GUI firm-ground era — kept for comparison.
+
+## Measured (historical snapshot — pre-GUI firm-ground)
 | metric | value | note |
 |---|---|---|
 | trusted kernel size | ~3.0 k lines Rust + 37 asm blocks | one person can read it in a day (Linux: tens of millions of lines) |

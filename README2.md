@@ -7,11 +7,14 @@
 **Last captured:** 2026-12-11  
 
 Related files:
-- `README.md` — quick start / current status  
+- `docs/CURRENT.md` — **read first** (full steam)  
+- `docs/STAGES-AND-WEEKS.md` — weeks/stages layout (keep)  
+- `docs/desktop_environment.md` — Deck vision (keep)  
+- `README.md` — quick start  
 - `docs/ROADMAP.md` — phased plan  
-- `docs/ARCHITECTURE.md` — technical architecture  
-- `docs/milestones.md` — M0–M7 checklist  
-- `STATUS.md` — build/implementation status  
+- `docs/ARCHITECTURE.md` — architecture (scaffold + notes)  
+- `docs/milestones.md` — M0–M19 ladder  
+- `STATUS.md` — historical scaffold status  
 
 ---
 

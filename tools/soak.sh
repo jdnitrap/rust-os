@@ -3,7 +3,7 @@
 # with a persistent boot counter, clean poweroffs, and drift checks. Usage: tools/soak.sh [boots=6] [stress_iterations=40]
 cd "$(dirname "$0")/.."
 BOOTS="${1:-6}"; ITER="${2:-40}"
-export RUSTOS_STATE=/tmp/rustos-soak-state RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+export RUSTOS_STATE=/tmp/rustos-soak-state RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"
 export RUSTOS_DISK=/tmp/rustos-soak-disk.img; rm -f $RUSTOS_DISK; dd if=/dev/zero of=$RUSTOS_DISK bs=1M count=16 2>/dev/null
 cat > /tmp/rustos-soak.rustos <<C

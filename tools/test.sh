@@ -259,7 +259,7 @@ check syscall "fg sh;;sysenter;;exit" 3 1.0 "(agree)" "2000 mixed syscall/int80 
 
 # init supervision: a login program that dies at once must not spin forever; init gives up and the kernel shell takes over
 if want initloop; then
-  export RUSTOS_STATE=/tmp/rustos-initloop-state RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+  export RUSTOS_STATE=/tmp/rustos-initloop-state RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
   chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"
   printf 'hostname = "loop"\nsecurity.default = "compat"\nboot.menu_timeout = 0\ninit = "hello"\npackages = ["hello", "status", "ps"]\n' > /tmp/rustos-initloop.rustos
   python3 tools/rustos-build build /tmp/rustos-initloop.rustos >/dev/null && tools/gen-iso.sh >/dev/null

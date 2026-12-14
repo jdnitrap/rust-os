@@ -1,12 +1,10 @@
 # OS Development Milestones
 
-> **Rewritten after the M2–M7 review (test mode).** The previous version claimed every milestone "✅ Complete" from unbuilt code.
-> Status below reflects what is actually booted and tested in QEMU. Full evidence: [`VALIDATION.md`](VALIDATION.md).
-> Current architecture: [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Run everything: `tools/test.sh` (26 scenarios).
-> Product philosophy (not a schedule): [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) — milestones = what/when; improvements = why/how.
-> Open gaps / under-planned questions: [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md).
-> **Strategy lock (John):** QEMU **daily-driver first**; defer real hardware / spare-PC USB (M8 metal) until QEMU use feels real. Free rein may still build VirtIO/QEMU stand-ins for later milestones.
-> Original text is preserved in git history (`git show 04e25c1:docs/milestones.md`).
+> **Evidence:** [`VALIDATION.md`](VALIDATION.md). **Now:** [`CURRENT.md`](CURRENT.md). **Weeks/GUI:** [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md).
+> Architecture snapshot (may lag): [`RUSTOS-STATE.md`](RUSTOS-STATE.md). Suite: `tools/test.sh` (100+ scenarios — count drifts; trust the gate log).
+> Philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md). Gaps: [`GAPS-AND-OPEN-QUESTIONS.md`](GAPS-AND-OPEN-QUESTIONS.md).
+> **Strategy (John, 2026-12-13):** QEMU first; **full steam** on Deck/GUI weeks **and** firm-ground leftovers. Defer metal/USB-probe impl until opened. Keep M0–M19 ladder.
+> Summary table below can lag deepen/GUI — prefer VALIDATION + CURRENT for truth.
 
 ## Status Summary
 
@@ -196,14 +194,15 @@ Product philosophy: [`IMPROVEMENTS-OVER-LINUX.md`](IMPROVEMENTS-OVER-LINUX.md) (
 
 #### M17: GPU / graphics output
 **Goal**: leave pure VGA text for real display output.  
-- [ ] Framebuffer or GPU modesetting path (VirtIO-GPU / Bochs in QEMU first is OK)  
-- [ ] Evidence: graphical smoke test + still-keep serial for debug  
-- [ ] Foundation only — full desktop is **M18**  
+- [x] Framebuffer / VirtIO-GPU path in QEMU (Weeks 3–4; full steam) — see `STAGES-AND-WEEKS.md`  
+- [ ] Evidence: dedicated graphical smoke in `tools/test.sh` + keep serial for debug  
+- [x] Foundation for desktop (**M18** opened under full steam)
 
 #### M18: GUI / desktop
 **Goal**: a usable graphical environment for daily work.  
-- [ ] Minimal compositor/windowing + keyboard/mouse  
-- [ ] Launch a few starter apps from M15  
+- [x] Windowing + input + Deck shell (Weeks 5–8)  
+- [x] Starter apps (Weeks 9–14: filemgr, editor, terminal, sysmon, settings, browser stub)  
+- [ ] Align chrome with `desktop_environment.md` (gen/profile/caps); move more UI to userspace over time  
 - [ ] Not a full GNOME/KDE port unless John expands scope later  
 
 #### M19: Wide hardware support

@@ -1,4 +1,6 @@
-# RustOS — current state (test mode, uncommitted at time of writing)
+# RustOS — state snapshot (early test-mode write-up)
+
+> **Partially stale.** Prefer [`CURRENT.md`](CURRENT.md) + [`VALIDATION.md`](VALIDATION.md) for what is proven now (higher-half, FAT rw, SMP, Deck/GUI weeks). This file is kept for the Multiboot/GDT root-cause narrative and an older module/syscall map.
 
 Boots under **GRUB Multiboot1** on QEMU x86_64, runs a 64-bit kernel with preemptive threads, ring-3 processes loaded
 from an ELF ramdisk, a writable tmpfs, file descriptors, pipes and a user-space shell.

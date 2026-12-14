@@ -1,7 +1,7 @@
 #!/run/current-system/sw/bin/bash
 # Multi-FS proof: a second virtio disk holding a FAT12/16/32 volume (made by host tools) is mounted read-only at /mnt/data.
 cd "$(dirname "$0")/.."
-export RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+export RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 W=/tmp/rustos-fat-test; rm -rf $W; mkdir -p $W; fail=0
 ok() { echo "PASS fat:$1"; }
 bad() { echo "FAIL fat:$1 ($2)"; fail=1; }

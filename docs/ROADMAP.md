@@ -2,9 +2,11 @@
 
 **Mission:** Build **Rust OS** — a complete, general-purpose operating system written in Rust, for everyone eventually. Own design (not a Linux clone). QEMU-first; bare metal later.
 
-**Continuity:** If AI sessions are lost, read this file plus `README2.md` (ideas/plans), `ARCHITECTURE.md`, `milestones.md`, and `STATUS.md`.
+**Current direction (2026-12-13):** **Full steam ahead** — foundation **and** Deck/GUI weeks in parallel. Start at [`CURRENT.md`](CURRENT.md) and [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md). Keep this phased roadmap; checkboxes below are the long ladder (many Phase 1–3 items are already done in QEMU — see `VALIDATION.md`).
 
-**Last updated:** 2026-12-11  
+**Continuity:** `CURRENT.md`, `STAGES-AND-WEEKS.md`, `desktop_environment.md`, `README2.md`, `ARCHITECTURE.md`, `milestones.md`. Older `STATUS.md` is historical.
+
+**Last updated:** 2026-12-13  
 
 ---
 
@@ -108,10 +110,10 @@
 Long campaign — track honestly:
 
 - [ ] Broader hardware support  
-- [ ] GUI path (TBD: none → minimal → full)  
-- [ ] App ecosystem (native and/or ports)  
+- [x] GUI path opened — Deck + core apps (Weeks 3–16); continue 17–40 (`STAGES-AND-WEEKS.md`, `desktop_environment.md`)  
+- [ ] App ecosystem (native and/or ports) — starter apps exist; grow carefully  
 - [ ] Installer + updates that don’t brick  
-- [ ] Security defaults (users, permissions/capabilities)  
+- [x] Security defaults (capabilities / strict|compat) — deepen further  
 - [ ] Documentation for non-experts  
 - [ ] Stable releases and versioning  
 
@@ -121,7 +123,7 @@ Long campaign — track honestly:
 
 ## Phase 7 — Stretch / research (optional forks)
 
-- [ ] SMP  
+- [x] SMP started (SpinLock, APs, per-CPU/LAPIC) — soak/`-smp 2` full suite still required before “SMP-safe”  
 - [ ] aarch64 / RISC-V ports  
 - [ ] Microkernel split vs monolithic hybrid  
 - [ ] Formal-ish invariants around `unsafe` boundaries  

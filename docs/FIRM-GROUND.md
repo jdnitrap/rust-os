@@ -1,17 +1,18 @@
-# Firm the ground (before GUI / packages / metal)
+# Firm the ground (foundation quality)
 
-**Status:** active direction after the shell-feel gate (John). **Progress log:** A: long soak (8 cold boots × 60 iterations) clean; C1: direct map + big RAM + kernel W^X done — see `VALIDATION.md`.  
-**Free rein:** **(A) harden/soak** + **(C) kernel deepen** — see `/tmp/rustos-next-A-and-C.md` and `/tmp/rustos-firm-tight.md`.  
-**Out until the ground is firm:** Deck/GUI (M17), package universe (M15), metal/USB-probe *implementation* (docs only: `USB-PROBE.md`, `desktop_environment.md`), VirtIO-GPU stub, Wi‑Fi, bash-scale shell growth.
+**Status:** foundation track **continues in parallel** with **full-steam GUI** (John, 2026-12-13). See [`CURRENT.md`](CURRENT.md) and [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md).  
+**Progress:** soak, direct map + big RAM + W^X, higher-half, FAT RO/RW + mounts, syscall/init, orphans, SMP inventory → SpinLock/AP/per-CPU/LAPIC — see `VALIDATION.md`.  
+**GUI/Deck:** **authorized** (weeks layout). Vision: `desktop_environment.md`. Not blocked on “perfect” firm-ground, but **do not abandon** SMP soak, FAT crash-safety, or audit honesty.  
+**Still out until John opens:** metal/USB-probe *implementation* (`USB-PROBE.md` only), Wi‑Fi, primary-disk wipe risk.
 
-Goal: QEMU foundation is **boringly reliable** and deepen holes are **closed**, not left dangling — before mid/top-level product work.
+Goal: QEMU foundation stays **boringly reliable** under multi-core + large RAM while the weeks campaign ships Deck/apps.
 
 ## Bar (John, tightened)
 
-- **No dangling open deepen items.** Work the checklist down. Do not park “still soft forever.”
-- Language: prefer **“open deepen items”** for unfinished foundation work being closed. Reserve **“soft”** for suite-fail / data-loss / VALIDATION-lie risks only. Lead status with what is **firm/green**.
-- **Modern machines:** multi-core + lots of RAM. Design and tests must aim there. Keep large-RAM QEMU proofs (2 GiB / 5 GiB class and beyond). Treat single-CPU-only correctness as an open deepen item to **stage toward SMP** (`-smp 2` soak when ready; inventory globals that break under two CPUs). John will eventually use **bigger QEMU** (more RAM, more CPUs) — don’t build a 256 MiB / 1-CPU-only OS by accident.
-- GUI / packages / metal stay out until this ground is tight.
+- **No dangling open deepen items** on the foundation list — close or explicitly defer with a note.
+- Language: prefer **“open deepen items”**; reserve **“soft”** for suite-fail / data-loss / VALIDATION-lie risks. Lead with **firm/green**.
+- **Modern machines:** multi-core + lots of RAM; keep big-RAM proofs; finish **`-smp 2` full suite + soak** before claiming SMP-safe. Bigger QEMU later.
+- Full-steam GUI does **not** cancel this file — it runs **alongside** `STAGES-AND-WEEKS.md`.
 
 ---
 
@@ -66,23 +67,28 @@ Practical order: **soak/flakes → higher-half staged → mounts/crash-window �
 
 ---
 
-## Explicitly not ground (parked)
+## Explicitly deferred (until John opens)
 
-- Packages universe / curated app set expansion  
-- Deck desktop / VirtIO-GPU / framebuffer UI  
-- USB-PROBE tooling and spare-PC smoke (doc only until John opens M8)  
-- AHCI/NVMe install path  
-- Wi‑Fi, rich networking beyond current QEMU stack  
-- Job control / bash-complete shell  
+- USB-PROBE tooling and spare-PC smoke (doc only: `USB-PROBE.md`)  
+- AHCI/NVMe install path / metal wipe  
+- Wi‑Fi  
+- Job control / bash-scale shell explosion  
+
+## Active non-foundation (full steam — not parked)
+
+- Deck / VirtIO-GPU / windowing / core apps — **`STAGES-AND-WEEKS.md`**  
+- Deck product identity — **`desktop_environment.md`**  
 
 ---
 
 ## Related docs
 
-- `FEELS-REAL.md` — QEMU daily-driver bar  
-- `milestones.md` — deepen backlog + M0–M7 leftovers  
+- `CURRENT.md` — what to read first  
+- `STAGES-AND-WEEKS.md` / `WEEK15-SUMMARY.md` — week campaign  
+- `FEELS-REAL.md` — QEMU text-OS bar  
+- `milestones.md` — M0–M19 ladder  
 - `KERNEL-QUALITY.md` / `UNSAFE-BUDGET.txt` — safety ratchet  
 - `VALIDATION.md` — evidence  
 - `IMPROVEMENTS-OVER-LINUX.md` — thesis  
 
-When a firm chunk is green, ask John before commit/push.
+When a chunk is green, ask John before commit/push (unless he waived that for a stretch).

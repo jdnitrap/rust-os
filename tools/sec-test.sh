@@ -1,7 +1,7 @@
 #!/run/current-system/sw/bin/bash
 # M12 proof: capabilities + strict/compat profiles, using two generations of the same system.
 cd "$(dirname "$0")/.."
-export RUSTOS_STATE=/tmp/rustos-sec-test-state RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+export RUSTOS_STATE=/tmp/rustos-sec-test-state RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 chmod -R u+w "$RUSTOS_STATE" 2>/dev/null; rm -rf "$RUSTOS_STATE"; fail=0
 ok() { echo "PASS sec:$1"; }
 bad() { echo "FAIL sec:$1 ($2)"; fail=1; }

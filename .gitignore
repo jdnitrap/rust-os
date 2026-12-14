@@ -10,3 +10,11 @@ Cargo.lock
 *.bin
 disk.img
 target/disk
+
+# Build / QEMU artifacts (single-dir workspace)
+/target/
+/iso/
+/out/
+/system/
+/kernel.iso
+*.iso

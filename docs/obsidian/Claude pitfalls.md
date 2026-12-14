@@ -3,8 +3,8 @@
 Fresh Claude sessions know **nothing** of prior work. Always open this note (or `/tmp` brief that includes it) before coding.
 
 ## Project paths
-- **Vault (canonical):** `/home/John/Sync Obsidian/RustOS/rust-os`
-- **Build dir (no spaces):** `/home/John/rust-os-build` — real copy; use this for `cargo bootimage` / QEMU
+- **Vault (canonical):** `/home/John/github-projects/rustos/rust-os-build`
+- **Working directory (single tree):** `/home/John/github-projects/rustos/rust-os-build` — real copy; use this for `cargo bootimage` / QEMU
 - **`/home/John/rust-os`** is a symlink to the vault; tools often **canonicalize** to `Sync Obsidian` and **break on the space**. Do not assume the symlink fixes linker paths.
 - Do **not** use `~/github-projects/rust-os` (removed; project lives only in the vault).
 
@@ -16,7 +16,7 @@ Fresh Claude sessions know **nothing** of prior work. Always open this note (or 
 ## Toolchain — ENFORCED (traceable)
 - **Pure rust-overlay** in `flake.nix`. Pin `pkgs.rust-bin.nightly."2025-06-23"` (or John-approved date) with `x86_64-unknown-none`, `rust-src`, `llvm-tools-preview`.
 - **No rustup** in `buildInputs` or `shellHook` (`rustup default` / `toolchain install` / `target add` forbidden).
-- Enter only via `nix develop` / `nix develop --impure` from `/home/John/rust-os-build` (or vault after sync).
+- Enter only via `nix develop` / `nix develop --impure` from `/home/John/github-projects/rustos/rust-os-build` (or vault after sync).
 - Prove: `which rustc` is the overlay store path; `command -v rustup` fails or unused.
 - Do not flip nightly dates to chase handoff bugs.
 

@@ -30,6 +30,10 @@
 #   2026-12-12  SMP stage 2: SpinLock (spin.rs: UnsafeCell access + Send/Sync impls, inherent to any lock) and AP bring-up (smp.rs: CPUID,
 #               LAPIC MMIO, trampoline copy, AP entry asm, map_mmio): ~+240 loc, +10 unsafe, no new static mut (all state is atomics or a
 #               SpinLock). Budgets: unsafe 190 -> 196 (measured 194 after deduplicating the MSR helpers), loc 5450 -> 5700.
-UNSAFE_MAX=196
-STATIC_MUT_MAX=41
-KERNEL_LOC_MAX=5700
+#   2026-12-13  Full-steam GUI weeks (VirtIO-GPU, raster, input, winmgr, widgets, Deck, filemgr/editor/terminal/sysmon/settings/browser)
+#               plus SMP per-CPU/LAPIC follow-ons: measured ~229 unsafe / 44 static mut / ~7535 kernel loc. Justification: GPU MMIO +
+#               framebuffer + in-kernel DE/apps (temporary trusted-computing-base growth under John's full-steam weeks layout). Prefer
+#               moving UI to userspace later to ratchet loc/unsafe down. Budgets set just above measured baseline.
+UNSAFE_MAX=235
+STATIC_MUT_MAX=46
+KERNEL_LOC_MAX=7600

@@ -3,7 +3,7 @@
 # /home and /state live on a persistent disk image shared by ALL generations: roll back the system, keep your data.
 #   tools/run-gen.sh            build nothing, just run the current default generation
 #   tools/run-gen.sh build      (re)build a generation from configuration.rustos first, then run
-B="${RUSTOS_BUILD:-/home/John/rust-os-build}"; STATE="${RUSTOS_STATE:-$B/system}"
+B="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"; STATE="${RUSTOS_STATE:-$B/system}"
 cd "$(dirname "$0")/.."
 if [ "$1" = build ]; then
   tools/build.sh && python3 tools/rustos-build build configuration.rustos || exit 1

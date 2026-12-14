@@ -1,6 +1,6 @@
 #!/run/current-system/sw/bin/bash
 # Type on the emulated PS/2 keyboard via the QEMU monitor; the kernel shell must see the keys.
-B="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+B="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 LOG=/tmp/rustos-keytest.log; SOCK=/tmp/rustos-keytest.sock; rm -f $SOCK $LOG
 if [[ -n "${RUSTOS_QEMU:-}" && -x "${RUSTOS_QEMU}" ]]; then QEMU="$RUSTOS_QEMU"; else QEMU=/run/current-system/sw/bin/qemu-system-x86_64; fi
 env -i PATH="$(dirname $QEMU):/run/current-system/sw/bin" HOME=/tmp "$QEMU" -cdrom "$B/kernel.iso" -boot d \

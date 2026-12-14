@@ -1,15 +1,30 @@
 #!/run/current-system/sw/bin/bash
-# Sync the vault tree into the (space-free) build dir, build kernel + user programs + initrd + ISO.
-# Usage: tools/build.sh      Logs: /tmp/rustos-build.log, /tmp/rustos-user-build.log
+# Build kernel + user programs + initrd + ISO in this repo (single directory).
+# Usage: tools/build.sh
+# Logs: /tmp/rustos-build.log, /tmp/rustos-user-build.log
 set -euo pipefail
-V="$(cd "$(dirname "$0")/.." && pwd)"; B="${RUSTOS_BUILD:-/home/John/rust-os-build}"
-mkdir -p $B/user $B/initrd $B/tools $B/kernel/src/os
-cp "$V"/kernel/src/*.rs $B/kernel/src/; cp "$V"/kernel/src/*.s $B/kernel/src/ 2>/dev/null || true; cp "$V"/kernel/src/os/*.rs $B/kernel/src/os/; cp "$V"/kernel/linker.ld $B/kernel/
-cp "$V"/.cargo/config.toml $B/.cargo/config.toml
-rm -f $B/user/*.rs; cp -r "$V"/user/. $B/user/
-rm -rf $B/initrd; mkdir -p $B/initrd; cp -r "$V"/initrd/. $B/initrd/
-cp "$V"/tools/* $B/tools/; cp "$V/grub.cfg" $B/grub.cfg; cp "$V/flake.nix" "$V/flake.lock" $B/
-cd $B && nix develop --impure --no-update-lock-file -c bash -lc '
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+B="${RUSTOS_BUILD:-$ROOT}"
+
+# Optional legacy sync: only when RUSTOS_BUILD points somewhere else.
+if [ "$B" != "$ROOT" ]; then
+  mkdir -p "$B/user" "$B/initrd" "$B/tools" "$B/kernel/src/os" "$B/.cargo"
+  cp "$ROOT"/kernel/src/*.rs "$B/kernel/src/"
+  cp "$ROOT"/kernel/src/*.s "$B/kernel/src/" 2>/dev/null || true
+  cp "$ROOT"/kernel/src/os/*.rs "$B/kernel/src/os/"
+  cp "$ROOT"/kernel/linker.ld "$B/kernel/"
+  cp "$ROOT"/.cargo/config.toml "$B/.cargo/config.toml"
+  rm -f "$B"/user/*.rs
+  cp -r "$ROOT"/user/. "$B/user/"
+  rm -rf "$B/initrd"
+  mkdir -p "$B/initrd"
+  cp -r "$ROOT"/initrd/. "$B/initrd/"
+  cp "$ROOT"/tools/* "$B/tools/"
+  cp "$ROOT/grub.cfg" "$B/grub.cfg"
+  cp "$ROOT/flake.nix" "$ROOT/flake.lock" "$B/"
+fi
+
+cd "$B" && nix develop --impure --no-update-lock-file -c bash -lc '
   set -euo pipefail
   cargo build --release -p kernel 2>&1 | tee /tmp/rustos-build.log
   tools/build-user.sh . 2>&1 | tee /tmp/rustos-user-build.log

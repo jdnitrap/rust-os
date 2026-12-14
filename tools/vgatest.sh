@@ -1,6 +1,6 @@
 #!/run/current-system/sw/bin/bash
 # Read guest VGA text memory (0xb8000) through the QEMU monitor and print the first rows as text.
-B="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+B="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 SOCK=/tmp/rustos-vgatest.sock; rm -f $SOCK
 if [[ -n "${RUSTOS_QEMU:-}" && -x "${RUSTOS_QEMU}" ]]; then QEMU="$RUSTOS_QEMU"; else QEMU=/run/current-system/sw/bin/qemu-system-x86_64; fi
 env -i PATH="$(dirname $QEMU):/run/current-system/sw/bin" HOME=/tmp "$QEMU" -cdrom "$B/kernel.iso" -boot d \

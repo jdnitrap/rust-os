@@ -6,11 +6,11 @@ A **complete operating system kernel** written in pure Rust, targeting x86_64 an
 
 **Ambition**: Grow from minimal teaching kernel (M0–M7) into a small but feature-complete OS: multi-process, networking, persistent storage, user utilities. Following OS principles while leveraging Rust's safety guarantees.
 
-**Current Stage**: Phase 1 (M0–M7) — teaching kernel with interrupt handling, memory management, task scheduling, userspace, and block storage.
+**Current Stage**: **Full steam ahead** — QEMU firm-ground OS **plus** Deck/GUI weeks campaign (Weeks 1–16 landed; continue 17–40).
 
-**Status**: QEMU x86_64, local development. Bare-metal deployment planned for later phases after validation.
+**Status**: QEMU x86_64 on GitHub (`jdnitrap/rust-os`). Metal later. Read **`docs/CURRENT.md`** first.
 
-**Continuity (ideas & plans):** see [`README2.md`](README2.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md) — keep these if chat sessions are lost.
+**Continuity:** [`docs/CURRENT.md`](docs/CURRENT.md) · [`docs/STAGES-AND-WEEKS.md`](docs/STAGES-AND-WEEKS.md) · [`docs/desktop_environment.md`](docs/desktop_environment.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`README2.md`](README2.md)
 
 ## Quick Start
 

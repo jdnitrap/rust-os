@@ -1,5 +1,7 @@
 # Week 15: Polish & Performance - Final Summary
 
+> Canonical week/stage index: [`docs/STAGES-AND-WEEKS.md`](docs/STAGES-AND-WEEKS.md). Direction: [`docs/CURRENT.md`](docs/CURRENT.md). This summary is kept.
+
 ## 🏆 **15-WEEK AGGRESSIVE BUILD COMPLETE**
 
 ### Status: 35% of 40-week timeline (14 weeks), all core apps shipped

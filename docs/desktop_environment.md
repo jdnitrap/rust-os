@@ -1,10 +1,11 @@
 # RustOS desktop environment — “Deck”
 
-**Status:** future idea only (not current free rein). Recorded so the vision stays when M17-class work opens.  
-**Scope when built:** userspace in QEMU first; kernel stays dumb (framebuffer / VirtIO-GPU + input).  
-**Not now:** do not divert (2) QEMU polish / (3) feels-real / shell-feel into a DE spike.
+**Status:** **active product vision** under John’s **full-steam** direction. Keep this document.  
+**Schedule:** [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md) (Week 8 = Deck shell; Weeks 3–7 = GPU/input/wm; Weeks 9–14 = apps).  
+**As-built (2026-12):** VirtIO-GPU + raster + winmgr + Deck + core apps landed largely under `kernel/src/os/` (`gpu`, `raster`, `winmgr`, `deck`, `filemgr`, …). That is the full-steam implementation path.  
+**Target architecture (still the north star):** prefer moving UI toward **userspace** over time so the trusted kernel stays smaller; generations + caps remain visible in the chrome. Kernel keeps framebuffer/GPU/input drivers.
 
-Concept mockup:
+Concept mockup (identity — gen / caps / status deck):
 
 ![RustOS Deck concept](rustos-deck-concept.jpg)
 
@@ -72,13 +73,17 @@ Denial toast example: `[CAP] deny dmesg needs=log` → optional one-click “run
 - RO/RW badges reinforce layout policy (`/bin` `/etc` RO, `/home` `/state` RW).
 - Tiny app set protects auditable size and “not a Linux clone.”
 
-## When to open this for real
+## When / how (updated)
 
-After QEMU feels-real is honestly in good shape (see `FEELS-REAL.md`), open an **M17-lite** track: VirtIO-GPU framebuffer + one window + keyboard/mouse + Deck bar. Keep serial as debug console. Full M17 (richer GUI) stays later on the milestone ladder.
+**Opened:** full steam (John). Week 8+ implements Deck; continue Weeks 17–40 per `STAGES-AND-WEEKS.md`.  
+Keep serial as debug console. Align UI chrome with generations / profile / caps from this doc as apps mature.  
+Milestones **M17/M18** track the same work on the long ladder (`milestones.md`).
 
 ## Related docs
 
-- `FEELS-REAL.md` — current QEMU bar (text OS)
+- `CURRENT.md` — active direction
+- `STAGES-AND-WEEKS.md` / `WEEK15-SUMMARY.md` — week campaign
+- `FEELS-REAL.md` — QEMU text-OS bar (still required underneath)
 - `IMPROVEMENTS-OVER-LINUX.md` — thesis (least privilege, generations, honesty)
-- `milestones.md` — M17 GUI / desktop placeholder
+- `milestones.md` — M17/M18
 - `LAYOUT.md` — filesystem policy the Files app should show

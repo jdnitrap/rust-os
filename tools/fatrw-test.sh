@@ -2,7 +2,7 @@
 # Writable second filesystem proof: a FAT12/16/32 volume made by mkfs.fat is mounted read-write at runtime, modified through the normal
 # syscalls (shell redirects, cp, rm, mkdir, rmdir), and then checked from the HOST with fsck.fat and mtools -- independent of our driver.
 cd "$(dirname "$0")/.."
-export RUSTOS_BUILD="${RUSTOS_BUILD:-/home/John/rust-os-build}"
+export RUSTOS_BUILD="${RUSTOS_BUILD:-$(cd "$(dirname "$0")/.." && pwd)}"
 W=/tmp/rustos-fatrw-test; rm -rf $W; mkdir -p $W; fail=0
 ok() { echo "PASS fatrw:$1"; }
 bad() { echo "FAIL fatrw:$1 ($2)"; fail=1; }
