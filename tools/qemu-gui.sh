@@ -63,11 +63,22 @@ echo "Will try: VirtIO-GPU (MMIO/legacy) → Bochs/STDVGA fallback"
 # Boot via -cdrom with VirtIO-GPU primary, Bochs fallback
 # -vga none disables default VGA so we see which device wins
 # Serial stdio gives us boot logs; display shows GUI if successful
-env -i \
-    PATH="${QBINDIR}:/run/current-system/sw/bin" \
-    HOME="${HOME:-/tmp}" \
-    TERM=dumb \
-    XDG_RUNTIME_DIR=/tmp \
+# Pass through host DISPLAY/XAUTHORITY if using GTK so the window appears
+declare -a ENV_VARS=(
+    "PATH=${QBINDIR}:/run/current-system/sw/bin"
+    "HOME=${HOME:-/tmp}"
+    "TERM=dumb"
+    "XDG_RUNTIME_DIR=/tmp"
+)
+
+if [[ "$DISPLAY" == "gtk" && -n "${DISPLAY:-}" ]]; then
+    ENV_VARS+=("DISPLAY=${DISPLAY}")
+    if [[ -n "${XAUTHORITY:-}" ]]; then
+        ENV_VARS+=("XAUTHORITY=${XAUTHORITY}")
+    fi
+fi
+
+env -i "${ENV_VARS[@]}" \
     "$QEMU" \
     -cdrom kernel.iso \
     -boot d \
