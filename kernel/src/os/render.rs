@@ -143,9 +143,22 @@ pub fn render_init() {
         com1_write_hex((mapped_count * 4096) as u64);
         com1_write_string(" bytes)\n");
 
-        // Diagnostic: test with horizontal stripes to verify stride
+        // Diagnostic: test with horizontal stripes and read-back verification
         unsafe {
             let mut fb = Framebuffer::from_phys(fb_phys, w, h, s);
+
+            // Write a test pixel and read it back to verify framebuffer is accessible
+            fb.set_pixel(10, 10, Color::WHITE);
+            let offset = ((10u32 + 10u32 * (s / 4)) as usize);
+            let pixel_ptr = (fb.pixels as *const u32).add(offset);
+            let readback = core::ptr::read_volatile(pixel_ptr);
+            com1_write_string("[RENDER] Framebuffer accessible: wrote=");
+            com1_write_hex(Color::WHITE.to_u32() as u64);
+            com1_write_string(" read=");
+            com1_write_hex(readback as u64);
+            com1_write_string(" ");
+            com1_write_string(if readback == Color::WHITE.to_u32() { "OK" } else { "FAIL" });
+            com1_write_string("\n");
 
             // Write horizontal stripes: alternating rows of red/blue to test stride
             for y in 0..h {
@@ -169,11 +182,12 @@ pub extern "C" fn render_loop() {
         loop { sleep_ticks(1); }
     }
 
+    // Slower update to reduce flickering
     loop {
         unsafe {
             let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
             render_desktop(&mut fb);
         }
-        sleep_ticks(3);
+        sleep_ticks(30);  // 10x slower than before
     }
 }
