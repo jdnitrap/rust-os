@@ -4,6 +4,26 @@ Solutions for common issues and debugging techniques.
 
 ---
 
+## GUI Display Issues
+
+### "I only see text in QEMU, no Deck GUI"
+
+**Expected behavior:** RustOS boots to kernel shell (text) if no VirtIO-GPU device is present.
+
+**To boot with GUI:**
+```bash
+tools/qemu-gui.sh        # Adds -device virtio-gpu-pci + display
+```
+
+**Why text-only by default:**
+- GNOME Boxes provides QXL/Spice (not VirtIO-GPU)
+- Standard QEMU configs lack GPU support
+- RustOS falls back to text shell (expected)
+
+**See also:** `docs/GUI-BOOT.md` for detailed GPU setup and troubleshooting.
+
+---
+
 ## Boot & Startup Issues
 
 ### QEMU doesn't start
