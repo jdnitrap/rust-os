@@ -23,6 +23,10 @@
       in
       {
         devShell = pkgs.mkShell {
+          # Use stock qemu from the nixpkgs binary cache.
+          # (qemu.override { alsaSupport = false; }) forces a local rebuild and
+          # stalled Claude/QEMU smoke for many minutes — do not reintroduce
+          # without a cached substitute.
           buildInputs = with pkgs; [
             rustToolchain
             llvm_17
@@ -32,7 +36,7 @@
             xorriso
             mtools
             grub2
-            (qemu.override { alsaSupport = false; })
+            qemu
           ];
 
           shellHook = ''

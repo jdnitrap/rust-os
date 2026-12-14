@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 pub struct NetworkMonitor {
     pub window_id: Option<WindowId>,
-    pub bandwidth_history: Vec<(u64, u64)>, // (timestamp, bytes_in, bytes_out)
+    pub bandwidth_history: Vec<(u64, u64, u64)>, // (timestamp, bytes_in, bytes_out)
     pub last_update: u64,
     pub total_bytes_in: u64,
     pub total_bytes_out: u64,
