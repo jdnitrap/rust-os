@@ -68,8 +68,21 @@ fn init_one(d: PciDev) -> Option<Gpu> {
         let cmd = pci_read32(0, dev, 0, 4);
         pci_write32(0, dev, 0, 4, cmd | 0x5);
 
-        if d.bar0 & 1 == 0 { return None; } // need I/O BAR
-        let io = (d.bar0 & !3) as u16;
+        // Check for I/O or memory BAR. VirtIO-GPU typically uses memory-mapped access,
+        // but this code currently only supports I/O-mapped. For now, attempt either.
+        if (d.bar0 & 1) == 1 {
+            // I/O BAR: use port number directly
+            let io = (d.bar0 & !3) as u16;
+            init_gpu_io(dev, io)
+        } else {
+            // Memory BAR: would need MMIO mapping (not currently implemented)
+            None
+        }
+    }
+}
+
+fn init_gpu_io(dev: u32, io: u16) -> Option<Gpu> {
+    unsafe {
 
         // Reset device
         outb(io + 18, 0);
