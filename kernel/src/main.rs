@@ -75,6 +75,8 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     time_init();
     caps_init();
     entropy_init();
+    boot_menu_init();
+    kprintln!("[BOOT] Boot menu initialized with generation list");
     { let (y, mo, d, h, mi, se) = civil_from_unix(unix_time()); kprintln!("[TIME] {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (rdrand={})", y, mo, d, h, mi, se, RDRAND_OK.load(core::sync::atomic::Ordering::Relaxed) as u8); }
     {
         let n = smp_init();
