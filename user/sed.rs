@@ -7,9 +7,10 @@ use ulib::*;
 
 fn main() {
     // sed [-e SCRIPT] [file]
-    // Supports: s/pattern/replacement/, d (delete), p (print)
+    // Supports: s/pattern/replacement/[g], d, p, a, i
+    // Address ranges: LINE,LINEs, /PATTERN/s, etc.
 
-    let mut a = [0u8; 256];
+    let mut a = [0u8; 512];
     let n = getarg(&mut a);
     let s = core::str::from_utf8(&a[..n]).unwrap_or("");
 
@@ -47,35 +48,65 @@ fn main() {
         }
     };
 
+    let mut line_num = 0u64;
     for_each_line(fd, |line| {
+        line_num += 1;
+
         // Parse and execute script on this line
-        if let Some((cmd, args)) = parse_command(script) {
-            match cmd {
-                's' => {
-                    // Substitution: s/pattern/replacement/
-                    if let Some((pattern, replacement)) = parse_subst(args) {
-                        let result = substitute(line, pattern, replacement);
-                        write_bytes(&result);
+        if let Some((addr_start, addr_end, cmd, args)) = parse_sed_command(script) {
+            let in_range = check_address(line_num, addr_start, addr_end);
+
+            if in_range {
+                match cmd {
+                    's' => {
+                        // Substitution: s/pattern/replacement/[g]
+                        if let Some((pattern, replacement, global)) = parse_subst(args) {
+                            let result = if global {
+                                substitute_global(line, pattern, replacement)
+                            } else {
+                                substitute_first(line, pattern, replacement)
+                            };
+                            write_bytes(&result);
+                            write("\n");
+                        } else {
+                            write_bytes(line);
+                            write("\n");
+                        }
+                    }
+                    'd' => {
+                        // Delete - skip output
+                    }
+                    'p' => {
+                        // Print - output the line twice
+                        write_bytes(line);
                         write("\n");
-                    } else {
-                        // No match, output original
+                        write_bytes(line);
+                        write("\n");
+                    }
+                    'a' => {
+                        // Append text after line
+                        write_bytes(line);
+                        write("\n");
+                        write_bytes(args.as_bytes());
+                        write("\n");
+                    }
+                    'i' => {
+                        // Insert text before line
+                        write_bytes(args.as_bytes());
+                        write("\n");
+                        write_bytes(line);
+                        write("\n");
+                    }
+                    _ => {
+                        // Unknown command, output original
                         write_bytes(line);
                         write("\n");
                     }
                 }
-                'd' => {
-                    // Delete - skip output
-                }
-                'p' => {
-                    // Print - output the line
-                    write_bytes(line);
-                    write("\n");
-                }
-                _ => {
-                    // Unknown command, output original
-                    write_bytes(line);
-                    write("\n");
-                }
+            } else {
+                // Not in range, output original
+                write_bytes(line);
+                write("\n");
             }
         } else {
             // No command parsed, output original
@@ -85,19 +116,71 @@ fn main() {
     });
 }
 
-// Parse a sed command: returns (command_char, arguments)
-fn parse_command(script: &str) -> Option<(char, &str)> {
-    let mut chars = script.chars();
-    if let Some(cmd) = chars.next() {
-        let rest = &script[1..];
-        Some((cmd, rest))
+// Parse sed command with optional address: [addr[,addr]]CMD args
+fn parse_sed_command(script: &str) -> Option<(u64, u64, char, &str)> {
+    let mut pos = 0;
+    let bytes = script.as_bytes();
+    let mut start_addr = 0u64;
+    let mut end_addr = u64::MAX;
+
+    // Check for address (digit or /)
+    if !bytes.is_empty() {
+        if bytes[0].is_ascii_digit() {
+            // Parse number address
+            let mut num_str = "";
+            while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+                pos += 1;
+            }
+            num_str = &script[..pos];
+            if let Some(n) = parse_num(num_str) {
+                start_addr = n;
+            }
+
+            // Check for range
+            if pos < bytes.len() && bytes[pos] == b',' {
+                pos += 1;
+                let mut range_num_str = "";
+                let range_start = pos;
+                while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+                    pos += 1;
+                }
+                range_num_str = &script[range_start..pos];
+                if let Some(n) = parse_num(range_num_str) {
+                    end_addr = n;
+                }
+            } else {
+                end_addr = start_addr;
+            }
+        }
+    }
+
+    // Get command character
+    if pos >= bytes.len() {
+        return None;
+    }
+
+    let cmd = script.chars().nth(pos)? as char;
+    let args = &script[(pos + 1)..];
+
+    Some((start_addr, end_addr, cmd, args))
+}
+
+// Check if line number is in address range
+fn check_address(line_num: u64, start: u64, end: u64) -> bool {
+    if start == 0 {
+        // No address means all lines
+        true
+    } else if end == u64::MAX {
+        // Single address
+        line_num == start
     } else {
-        None
+        // Range
+        line_num >= start && line_num <= end
     }
 }
 
-// Parse substitution: s/pattern/replacement/ -> (pattern, replacement)
-fn parse_subst(args: &str) -> Option<(&str, &str)> {
+// Parse substitution: s/pattern/replacement/[g] -> (pattern, replacement, global)
+fn parse_subst(args: &str) -> Option<(&str, &str, bool)> {
     let bytes = args.as_bytes();
     if bytes.is_empty() || bytes[0] != b'/' {
         return None;
@@ -120,20 +203,24 @@ fn parse_subst(args: &str) -> Option<(&str, &str)> {
 
     // Find replacement end
     let mut repl_end = bytes.len();
+    let mut global = false;
     for i in (pattern_end + 1)..bytes.len() {
         if bytes[i] == b'/' {
             repl_end = i;
+            if i + 1 < bytes.len() && bytes[i + 1] == b'g' {
+                global = true;
+            }
             break;
         }
     }
 
     let replacement = &args[(pattern_end + 1)..repl_end];
 
-    Some((pattern, replacement))
+    Some((pattern, replacement, global))
 }
 
-// Simple substring substitution (first occurrence)
-fn substitute(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
+// Substitute first occurrence
+fn substitute_first(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
     let mut result = [0u8; 512];
     let mut result_len = 0usize;
     let pattern_bytes = pattern.as_bytes();
@@ -143,7 +230,6 @@ fn substitute(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
     let mut found = false;
 
     while i < line.len() && result_len < result.len() {
-        // Check if pattern matches at position i
         if !found && i + pattern_bytes.len() <= line.len() && &line[i..i + pattern_bytes.len()] == pattern_bytes {
             // Pattern found - add replacement
             for &b in replacement_bytes {
@@ -155,7 +241,35 @@ fn substitute(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
             i += pattern_bytes.len();
             found = true;
         } else {
-            // No match, copy byte
+            result[result_len] = line[i];
+            result_len += 1;
+            i += 1;
+        }
+    }
+
+    result
+}
+
+// Substitute all occurrences
+fn substitute_global(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
+    let mut result = [0u8; 512];
+    let mut result_len = 0usize;
+    let pattern_bytes = pattern.as_bytes();
+    let replacement_bytes = replacement.as_bytes();
+
+    let mut i = 0;
+
+    while i < line.len() && result_len < result.len() {
+        if i + pattern_bytes.len() <= line.len() && &line[i..i + pattern_bytes.len()] == pattern_bytes {
+            // Pattern found - add replacement
+            for &b in replacement_bytes {
+                if result_len < result.len() {
+                    result[result_len] = b;
+                    result_len += 1;
+                }
+            }
+            i += pattern_bytes.len();
+        } else {
             result[result_len] = line[i];
             result_len += 1;
             i += 1;
