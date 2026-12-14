@@ -30,9 +30,9 @@ impl Color {
     pub const BLUE: Color = Color { r: 0, g: 0, b: 255, a: 255 };
     pub const TRANSPARENT: Color = Color { r: 0, g: 0, b: 0, a: 0 };
 
-    /// Convert to u32 (RGBA format for QEMU framebuffer)
+    /// Convert to u32 (BGRA format for Bochs/QEMU framebuffer)
     pub fn to_u32(&self) -> u32 {
-        ((self.r as u32) << 0) | ((self.g as u32) << 8) | ((self.b as u32) << 16) | ((self.a as u32) << 24)
+        ((self.b as u32) << 0) | ((self.g as u32) << 8) | ((self.r as u32) << 16) | ((self.a as u32) << 24)
     }
 
     /// Blend two colors (simple alpha blending, 50/50)

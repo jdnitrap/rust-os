@@ -144,9 +144,35 @@ fn init_bochs_fb() -> Option<Gpu> {
     // Try to find Bochs/STDVGA device (1234:1111) for fallback framebuffer
     if let Some(_d) = pci_find(0x1234, 0x1111) {
         unsafe {
+            // Read actual VBE register values from Bochs/STDVGA
+            let width = vbe_read(1);       // VBE_DISPI_INDEX_XRES
+            let height = vbe_read(2);      // VBE_DISPI_INDEX_YRES
+            let bpp = vbe_read(3);         // VBE_DISPI_INDEX_BPP
+            let virt_width = vbe_read(6);  // VBE_DISPI_INDEX_VIRT_WIDTH (pitch in pixels)
+
+            // If VBE registers are uninitialized, use safe defaults
+            let (w, h, vw) = if width == 0 || height == 0 {
+                (1024, 768, 1024)
+            } else {
+                (width as u32, height as u32, virt_width as u32)
+            };
+
+            // Calculate stride in bytes: virt_width * (bpp / 8)
+            let bytes_per_pixel = if bpp > 0 { ((bpp + 7) / 8) as u32 } else { 4 };
+            let stride = vw * bytes_per_pixel;
+
             // Use real QEMU Bochs framebuffer location (0xfd000000, device memory)
-            // Will be mapped after boot by render_init() to avoid page faults
             let fb_phys = 0xfd000000u64;
+
+            com1_write_string("[GPU] Bochs VBE: ");
+            com1_write_hex(w as u64);
+            com1_write_string("x");
+            com1_write_hex(h as u64);
+            com1_write_string(" bpp=");
+            com1_write_hex(bpp as u64);
+            com1_write_string(" stride=");
+            com1_write_hex(stride as u64);
+            com1_write_string("\n");
 
             return Some(Gpu {
                 backend: GpuBackend::BochsFb,
@@ -156,14 +182,21 @@ fn init_bochs_fb() -> Option<Gpu> {
                 avail: 0,
                 used: 0,
                 last_used: 0,
-                width: 1024,
-                height: 768,
-                stride: 1024 * 4,
+                width: w,
+                height: h,
+                stride,
                 fb_phys,
             });
         }
     }
     None
+}
+
+/// Read Bochs VBE register at given index
+/// VBE registers are accessed via I/O ports 0x1ce (index) and 0x1cf (data)
+unsafe fn vbe_read(index: u16) -> u16 {
+    outw(0x1ce, index);
+    inw(0x1cf)
 }
 
 fn init_gpu_mmio(dev: u32, mmio_virt: u16) -> Option<Gpu> {
