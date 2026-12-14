@@ -143,35 +143,11 @@ pub fn render_init() {
         com1_write_hex((mapped_count * 4096) as u64);
         com1_write_string(" bytes)\n");
 
-        // Diagnostic: test with horizontal stripes and read-back verification
+        // Diagnostic: simple solid color fill to verify framebuffer works
         unsafe {
             let mut fb = Framebuffer::from_phys(fb_phys, w, h, s);
-
-            // Write a test pixel and read it back to verify framebuffer is accessible
-            fb.set_pixel(10, 10, Color::WHITE);
-            let offset = ((10u32 + 10u32 * (s / 4)) as usize);
-            let pixel_ptr = (fb.pixels as *const u32).add(offset);
-            let readback = core::ptr::read_volatile(pixel_ptr);
-            com1_write_string("[RENDER] Framebuffer accessible: wrote=");
-            com1_write_hex(Color::WHITE.to_u32() as u64);
-            com1_write_string(" read=");
-            com1_write_hex(readback as u64);
-            com1_write_string(" ");
-            com1_write_string(if readback == Color::WHITE.to_u32() { "OK" } else { "FAIL" });
-            com1_write_string("\n");
-
-            // Write horizontal stripes: alternating rows of red/blue to test stride
-            for y in 0..h {
-                let color = if (y / 32) % 2 == 0 { Color::RED } else { Color::BLUE };
-                fb.h_line(0, y, w, color);
-            }
-            com1_write_string("[RENDER] Horizontal stripes: stride=");
-            com1_write_hex(s as u64);
-            com1_write_string(" w=");
-            com1_write_hex(w as u64);
-            com1_write_string(" h=");
-            com1_write_hex(h as u64);
-            com1_write_string("\n");
+            fb.clear(Color::BLACK);
+            com1_write_string("[RENDER] Cleared to BLACK\n");
         }
     }
 }
