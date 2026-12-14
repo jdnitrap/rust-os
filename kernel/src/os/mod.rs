@@ -105,3 +105,5 @@ pub mod network_gui;
 pub use network_gui::*;
 pub mod help_system;
 pub use help_system::*;
+pub mod shortcuts;
+pub use shortcuts::*;
