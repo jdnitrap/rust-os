@@ -64,9 +64,27 @@ pub extern "C" fn render_loop() {
         loop { sleep_ticks(1); }
     }
 
+    // Demo: move cursor in bouncing pattern for visual testing
+    let mut cursor_x: i32 = 512;
+    let mut cursor_y: i32 = 384;
+    let mut dx: i32 = 2;
+    let mut dy: i32 = 1;
+
     loop {
         unsafe {
             let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
+
+            // Demo: update cursor position (bouncing within center area)
+            cursor_x += dx;
+            cursor_y += dy;
+            if cursor_x <= 50 || cursor_x >= (w as i32 - 50) {
+                dx = -dx;
+            }
+            if cursor_y <= 100 || cursor_y >= (h as i32 - 100) {
+                dy = -dy;
+            }
+            input_mouse_move(cursor_x, cursor_y);
+
             render_desktop(&mut fb);
         }
         sleep_ticks(3);
