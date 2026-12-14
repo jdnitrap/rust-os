@@ -90,6 +90,7 @@ env -i "${ENV_VARS[@]}" \
     -device virtio-net-pci,netdev=net0 \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
     -display "$DISPLAY" \
+    -usb \
     -device usb-tablet \
     -enable-kvm \
     -no-reboot
