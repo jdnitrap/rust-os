@@ -63,12 +63,16 @@ fn main() {
     // Extract main pattern and action (between BEGIN and END if they exist)
     if let Some(open_brace) = script.find('{') {
         if let Some(close_brace) = script.find('}') {
-            let before_brace = &script[..open_brace].trim();
+            let before_brace = script[..open_brace].trim();
             if !before_brace.contains("BEGIN") && !before_brace.contains("END") {
                 main_pattern = before_brace;
                 main_action = script[(open_brace + 1)..close_brace].trim();
             }
         }
+    } else {
+        // No braces - entire script is a pattern, default action is print
+        main_pattern = script;
+        main_action = "print";
     }
 
     // Execute BEGIN block
@@ -77,11 +81,15 @@ fn main() {
     }
 
     // Process file
-    let fd = match input_fd(file) {
-        Some(f) => f,
-        None => {
-            write("awk: no such file\n");
-            exit_code(2);
+    let fd = if file.is_empty() {
+        0u64  // stdin
+    } else {
+        match input_fd(file) {
+            Some(f) => f,
+            None => {
+                write("awk: no such file\n");
+                exit_code(2);
+            }
         }
     };
 
@@ -188,8 +196,14 @@ fn execute_action(nr: u64, nf: u64, action: &str, fields: &[[u8; 128]; 32], fiel
             write_bytes(&fields[i][..field_lens[i]]);
         }
         write("\n");
-    } else if action.starts_with("print ") {
-        let expr = &action[6..];
+    } else if action.starts_with("print") {
+        let expr = if action.len() > 5 && action.as_bytes()[5] == b' ' {
+            &action[6..]  // "print " with space
+        } else if action.len() > 5 {
+            &action[5..]  // "print" without space (e.g., "print$2")
+        } else {
+            ""  // Just "print"
+        };
 
         if expr == "$0" {
             // Print entire line
