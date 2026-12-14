@@ -111,3 +111,5 @@ pub mod design_system;
 pub use design_system::*;
 pub mod performance;
 pub use performance::*;
+pub mod config_app;
+pub use config_app::*;
