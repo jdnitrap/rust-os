@@ -43,6 +43,16 @@ pub fn irq_handler(vec: u64) {
 pub fn i8042_wait_write() { unsafe { while inb(0x64) & 2 != 0 {} } }
 pub fn i8042_wait_read() { unsafe { while inb(0x64) & 1 == 0 {} } }
 
+/// Wait for i8042 to have data with timeout (max 10000 polls = ~1ms on modern CPU)
+fn i8042_wait_read_timeout(timeout: u32) -> bool {
+    unsafe {
+        for _ in 0..timeout {
+            if inb(0x64) & 1 != 0 { return true; }
+        }
+    }
+    false
+}
+
 pub fn kbd_init() {
     unsafe {
         while inb(0x64) & 1 != 0 { let _ = inb(0x60); } // flush
@@ -55,15 +65,31 @@ pub fn kbd_init() {
         i8042_wait_write(); outb(0x64, 0x60);
         i8042_wait_write(); outb(0x60, cfg);
 
-        // Initialize mouse
-        i8042_wait_write(); outb(0x64, 0xD4);           // next byte is for mouse
-        i8042_wait_write(); outb(0x60, 0xF6);           // reset mouse
-        i8042_wait_read(); let _ = inb(0x60);           // ack
-        i8042_wait_read(); let _ = inb(0x60);           // self-test result
+        // Initialize mouse with timeout (never hang boot)
+        const MOUSE_TIMEOUT: u32 = 50000;
 
         i8042_wait_write(); outb(0x64, 0xD4);           // next byte is for mouse
-        i8042_wait_write(); outb(0x60, 0xF4);           // enable mouse
-        i8042_wait_read(); let _ = inb(0x60);           // ack
+        i8042_wait_write(); outb(0x60, 0xF6);           // reset mouse
+
+        if i8042_wait_read_timeout(MOUSE_TIMEOUT) {
+            let _ = inb(0x60);                          // ack
+            if i8042_wait_read_timeout(MOUSE_TIMEOUT) {
+                let _ = inb(0x60);                      // self-test result
+
+                i8042_wait_write(); outb(0x64, 0xD4);   // next byte is for mouse
+                i8042_wait_write(); outb(0x60, 0xF4);   // enable mouse
+                if i8042_wait_read_timeout(MOUSE_TIMEOUT) {
+                    let _ = inb(0x60);                  // ack — mouse ready
+                    com1_write_string("[INPUT] PS/2 mouse ready\n");
+                } else {
+                    com1_write_string("[INPUT] PS/2 mouse enable timeout\n");
+                }
+            } else {
+                com1_write_string("[INPUT] PS/2 mouse self-test timeout\n");
+            }
+        } else {
+            com1_write_string("[INPUT] PS/2 mouse reset timeout (OK with USB-only)\n");
+        }
     }
 }
 
