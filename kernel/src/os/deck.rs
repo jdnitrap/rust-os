@@ -189,6 +189,7 @@ pub extern "C" fn deck_main() {
     spawn("browser", browser_main);
     spawn("netmon", netmon_main);
     spawn("logsviewer", logsviewer_main);
+    spawn("pkgmgr", pkgmgr_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);

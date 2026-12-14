@@ -91,3 +91,5 @@ pub mod netmon;
 pub use netmon::*;
 pub mod logsviewer;
 pub use logsviewer::*;
+pub mod pkgmgr;
+pub use pkgmgr::*;
