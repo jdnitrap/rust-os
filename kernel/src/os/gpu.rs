@@ -199,6 +199,20 @@ fn init_bochs_fb() -> Option<Gpu> {
                 (width as u32, height as u32, if bpp == 0 { 32 } else { bpp as u32 })
             };
 
+            // Configure VBE mode (write mode, not just read)
+            vbe_write(1, w as u16);         // Set width
+            vbe_write(2, h as u16);         // Set height
+            vbe_write(3, bpp_final as u16); // Set bits per pixel
+            vbe_write(4, 1);                // Enable the display
+
+            com1_write_string("[GPU] Bochs VBE: configured ");
+            com1_write_hex(w as u64);
+            com1_write_string("x");
+            com1_write_hex(h as u64);
+            com1_write_string(" ");
+            com1_write_hex(bpp_final as u64);
+            com1_write_string("bpp enabled\n");
+
             // Calculate stride: Bochs always uses linear stride (width * bytes_per_pixel)
             let bytes_per_pixel = (bpp_final + 7) / 8;
             let stride = w * bytes_per_pixel;
@@ -241,6 +255,11 @@ fn init_bochs_fb() -> Option<Gpu> {
 unsafe fn vbe_read(index: u16) -> u16 {
     outw(0x1ce, index);
     inw(0x1cf)
+}
+
+unsafe fn vbe_write(index: u16, value: u16) {
+    outw(0x1ce, index);
+    outw(0x1cf, value);
 }
 
 fn init_gpu_mmio(dev: u32, mmio_virt: u16) -> Option<Gpu> {

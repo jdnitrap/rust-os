@@ -18,3 +18,10 @@
 ## Process
 - Short briefs; one success criterion per stretch.
 - Commit locally when asked; push only when John/Grok authorize.
+
+## QEMU / Deck testing
+- Prefer a **visible** GTK QEMU window on John's machine (`DISPLAY`/`XAUTHORITY` passthrough).
+- Do not diagnose GUI only with background `-display none` / serial-only when John needs to see the desktop.
+- Tell John when the window is up; leave it running for him to inspect.
+
+- While the window is up, **analyze it** (serial + what John should see): hang points, `[GPU]`/`[DECK]`, faults, mouse, chrome/apps. Fix from that evidence; don't claim green without looking.

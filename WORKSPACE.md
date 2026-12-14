@@ -27,3 +27,8 @@ tools/test.sh
 - Do not revive Limine / bootloader.asm / “100% complete” status docs.
 - Prefer evidence (QEMU serial / `tools/test.sh`) over claims.
 - Historical notes only under `docs/obsidian/archive/`.
+
+## QEMU testing (John)
+When diagnosing GUI/boot, **start a visible QEMU window on John's desktop** (`-display gtk`, pass through real `DISPLAY`/`XAUTHORITY`). Do **not** rely on headless/background-only QEMU that John cannot see. Leave the window up long enough for him to look; say when it is up.
+
+While it is up, **also analyze it yourself**: watch serial (`/tmp/rustos-qemu-serial.log` or stdio), note hang points, GPU/Deck lines, page faults, mouse/input, and whether the on-screen Deck matches `docs/desktop_environment.md`. Report findings to John; fix from that evidence.

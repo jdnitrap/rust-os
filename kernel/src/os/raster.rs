@@ -68,8 +68,27 @@ impl Framebuffer {
     #[inline]
     pub unsafe fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
         if x < self.width && y < self.height {
-            let offset = (y * (self.stride / 4)) + x;
-            core::ptr::write_volatile(self.pixels.add(offset as usize), color.to_u32());
+            // Debug: log first few pixel writes to understand offset calculation
+            if y == 0 && x < 4 {
+                use crate::os::com1_write_string;
+                use crate::os::com1_write_hex;
+                com1_write_string("[PIX] stride_bytes=");
+                com1_write_hex(self.stride as u64);
+                com1_write_string(" stride_u32s=");
+                com1_write_hex((self.stride / 4) as u64);
+                com1_write_string(" (x,y)=(");
+                com1_write_hex(x as u64);
+                com1_write_string(",");
+                com1_write_hex(y as u64);
+                com1_write_string(") offset=");
+                let offset = (y * (self.stride / 4)) + x;
+                com1_write_hex(offset as u64);
+                com1_write_string("\n");
+                core::ptr::write_volatile(self.pixels.add(offset as usize), color.to_u32());
+            } else {
+                let offset = (y * (self.stride / 4)) + x;
+                core::ptr::write_volatile(self.pixels.add(offset as usize), color.to_u32());
+            }
         }
     }
 

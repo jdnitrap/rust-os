@@ -143,19 +143,22 @@ pub fn render_init() {
         com1_write_hex((mapped_count * 4096) as u64);
         com1_write_string(" bytes)\n");
 
-        // Clear framebuffer and render test pattern to diagnose framebuffer access
+        // Diagnostic: test with horizontal stripes to verify stride
         unsafe {
             let mut fb = Framebuffer::from_phys(fb_phys, w, h, s);
-            fb.fill_rect(0, 0, w, h, Color::BLACK);
-            com1_write_string("[RENDER] Framebuffer cleared to black\n");
 
-            // Test pattern: horizontal color bars to check stride/horizontal access
-            let bar_height = h / 4;
-            fb.fill_rect(0, 0, w, bar_height, Color::RED);
-            fb.fill_rect(0, bar_height, w, bar_height, Color::GREEN);
-            fb.fill_rect(0, bar_height * 2, w, bar_height, Color::BLUE);
-            fb.fill_rect(0, bar_height * 3, w, bar_height, Color::WHITE);
-            com1_write_string("[RENDER] Test pattern: 4 color bars (R/G/B/W)\n");
+            // Write horizontal stripes: alternating rows of red/blue to test stride
+            for y in 0..h {
+                let color = if (y / 32) % 2 == 0 { Color::RED } else { Color::BLUE };
+                fb.h_line(0, y, w, color);
+            }
+            com1_write_string("[RENDER] Horizontal stripes: stride=");
+            com1_write_hex(s as u64);
+            com1_write_string(" w=");
+            com1_write_hex(w as u64);
+            com1_write_string(" h=");
+            com1_write_hex(h as u64);
+            com1_write_string("\n");
         }
     }
 }
