@@ -234,15 +234,25 @@ impl PackageManager {
                 }
             }
             b'i' => {
-                let filtered = self.get_filtered_packages();
-                if self.selected_index < filtered.len() {
-                    self.install_package(filtered[self.selected_index].name.as_str());
+                let name = {
+                    let filtered = self.get_filtered_packages();
+                    filtered
+                        .get(self.selected_index)
+                        .map(|p| p.name.clone())
+                };
+                if let Some(name) = name {
+                    self.install_package(name.as_str());
                 }
             }
             b'u' => {
-                let filtered = self.get_filtered_packages();
-                if self.selected_index < filtered.len() {
-                    self.uninstall_package(filtered[self.selected_index].name.as_str());
+                let name = {
+                    let filtered = self.get_filtered_packages();
+                    filtered
+                        .get(self.selected_index)
+                        .map(|p| p.name.clone())
+                };
+                if let Some(name) = name {
+                    self.uninstall_package(name.as_str());
                 }
             }
             b'/' => {
