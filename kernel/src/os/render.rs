@@ -121,7 +121,7 @@ unsafe fn render_cursor(fb: &mut Framebuffer) {
 }
 
 pub fn render_init() {
-    let (w, h, _s) = gpu_dimensions();
+    let (w, h, s) = gpu_dimensions();
     if w > 0 && h > 0 {
         winmgr_init(w, h);
     }
@@ -131,8 +131,23 @@ pub fn render_init() {
     if fb_phys == 0xfd000000 {
         // Map 768 pages (3MB) for the Bochs FB
         // Use map_mmio for each page to ensure proper device memory flags (uncached)
+        let mut mapped_count = 0u32;
         for page_offset in (0..768 * 4096).step_by(4096) {
-            let _ = map_mmio(fb_phys + page_offset as u64);
+            if map_mmio(fb_phys + page_offset as u64).is_some() {
+                mapped_count += 1;
+            }
+        }
+        com1_write_string("[RENDER] Bochs FB: mapped ");
+        com1_write_hex(mapped_count as u64);
+        com1_write_string(" pages (");
+        com1_write_hex((mapped_count * 4096) as u64);
+        com1_write_string(" bytes)\n");
+
+        // Clear framebuffer to verify it's writable
+        unsafe {
+            let mut fb = Framebuffer::from_phys(fb_phys, w, h, s);
+            fb.fill_rect(0, 0, w, h, Color::BLACK);
+            com1_write_string("[RENDER] Framebuffer cleared to black\n");
         }
     }
 }
