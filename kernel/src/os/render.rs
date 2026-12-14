@@ -125,6 +125,16 @@ pub fn render_init() {
     if w > 0 && h > 0 {
         winmgr_init(w, h);
     }
+
+    // Map Bochs framebuffer device memory (3MB) into kernel space if needed
+    let fb_phys = gpu_fb_phys();
+    if fb_phys == 0xfd000000 {
+        // Map 768 pages (3MB) for the Bochs FB
+        // Use map_mmio for each page to ensure proper device memory flags (uncached)
+        for page_offset in (0..768 * 4096).step_by(4096) {
+            let _ = map_mmio(fb_phys + page_offset as u64);
+        }
+    }
 }
 
 pub extern "C" fn render_loop() {

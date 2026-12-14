@@ -144,12 +144,9 @@ fn init_bochs_fb() -> Option<Gpu> {
     // Try to find Bochs/STDVGA device (1234:1111) for fallback framebuffer
     if let Some(_d) = pci_find(0x1234, 0x1111) {
         unsafe {
-            // Allocate framebuffer from RAM (1024x768 RGBA8888 = 3MB = 768 pages)
-            let fb_pages = 768;
-            let fb_phys = match alloc_frames_contig(fb_pages) {
-                Some(f) => f,
-                None => return None,
-            };
+            // Use real QEMU Bochs framebuffer location (0xfd000000, device memory)
+            // Will be mapped after boot by render_init() to avoid page faults
+            let fb_phys = 0xfd000000u64;
 
             return Some(Gpu {
                 backend: GpuBackend::BochsFb,
@@ -162,7 +159,7 @@ fn init_bochs_fb() -> Option<Gpu> {
                 width: 1024,
                 height: 768,
                 stride: 1024 * 4,
-                fb_phys,  // Use allocated frames, not fixed device address
+                fb_phys,
             });
         }
     }
