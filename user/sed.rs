@@ -219,18 +219,40 @@ fn parse_subst(args: &str) -> Option<(&str, &str, bool)> {
     Some((pattern, replacement, global))
 }
 
-// Substitute first occurrence
+// Check if char matches pattern (supports [0-9], [a-z], [A-Z], literal)
+fn char_matches_pattern(ch: u8, pattern: &str) -> bool {
+    if pattern.starts_with('[') && pattern.ends_with(']') {
+        let inner = &pattern[1..pattern.len()-1];
+        if inner.contains('-') {
+            // Range: e.g., "0-9", "a-z"
+            let mut parts = inner.split('-');
+            if let (Some(start_s), Some(end_s)) = (parts.next(), parts.next()) {
+                if let (Some(start), Some(end)) = (start_s.bytes().next(), end_s.bytes().next()) {
+                    return ch >= start && ch <= end;
+                }
+            }
+        } else {
+            // Character class: e.g., "abc" matches any of a, b, c
+            return inner.bytes().any(|b| b == ch);
+        }
+        false
+    } else {
+        // Literal character match
+        pattern.bytes().next().map_or(false, |b| b == ch)
+    }
+}
+
+// Substitute first occurrence (supports simple regex patterns)
 fn substitute_first(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
     let mut result = [0u8; 512];
     let mut result_len = 0usize;
-    let pattern_bytes = pattern.as_bytes();
     let replacement_bytes = replacement.as_bytes();
 
     let mut i = 0;
     let mut found = false;
 
     while i < line.len() && result_len < result.len() {
-        if !found && i + pattern_bytes.len() <= line.len() && &line[i..i + pattern_bytes.len()] == pattern_bytes {
+        if !found && pattern_matches_at(line, i, pattern) {
             // Pattern found - add replacement
             for &b in replacement_bytes {
                 if result_len < result.len() {
@@ -238,7 +260,7 @@ fn substitute_first(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] 
                     result_len += 1;
                 }
             }
-            i += pattern_bytes.len();
+            i += get_pattern_length(line, i, pattern);
             found = true;
         } else {
             result[result_len] = line[i];
@@ -250,17 +272,16 @@ fn substitute_first(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] 
     result
 }
 
-// Substitute all occurrences
+// Substitute all occurrences (supports simple regex patterns)
 fn substitute_global(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512] {
     let mut result = [0u8; 512];
     let mut result_len = 0usize;
-    let pattern_bytes = pattern.as_bytes();
     let replacement_bytes = replacement.as_bytes();
 
     let mut i = 0;
 
     while i < line.len() && result_len < result.len() {
-        if i + pattern_bytes.len() <= line.len() && &line[i..i + pattern_bytes.len()] == pattern_bytes {
+        if pattern_matches_at(line, i, pattern) {
             // Pattern found - add replacement
             for &b in replacement_bytes {
                 if result_len < result.len() {
@@ -268,7 +289,7 @@ fn substitute_global(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512]
                     result_len += 1;
                 }
             }
-            i += pattern_bytes.len();
+            i += get_pattern_length(line, i, pattern);
         } else {
             result[result_len] = line[i];
             result_len += 1;
@@ -277,4 +298,38 @@ fn substitute_global(line: &[u8], pattern: &str, replacement: &str) -> [u8; 512]
     }
 
     result
+}
+
+// Check if pattern matches at position i in line
+fn pattern_matches_at(line: &[u8], i: usize, pattern: &str) -> bool {
+    if pattern.starts_with('[') && pattern.ends_with(']') {
+        // Character class pattern like [0-9]
+        if i < line.len() {
+            let inner = &pattern[1..pattern.len()-1];
+            if inner.contains('-') {
+                let mut parts = inner.split('-');
+                if let (Some(start_s), Some(end_s)) = (parts.next(), parts.next()) {
+                    if let (Some(start), Some(end)) = (start_s.bytes().next(), end_s.bytes().next()) {
+                        return line[i] >= start && line[i] <= end;
+                    }
+                }
+            } else {
+                return inner.bytes().any(|b| b == line[i]);
+            }
+        }
+        false
+    } else {
+        // Literal string match
+        let pattern_bytes = pattern.as_bytes();
+        i + pattern_bytes.len() <= line.len() && &line[i..i + pattern_bytes.len()] == pattern_bytes
+    }
+}
+
+// Get the length of matched pattern
+fn get_pattern_length(line: &[u8], i: usize, pattern: &str) -> usize {
+    if pattern.starts_with('[') && pattern.ends_with(']') {
+        1 // Character class matches exactly 1 character
+    } else {
+        pattern.len()
+    }
 }
