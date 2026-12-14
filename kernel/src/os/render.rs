@@ -158,12 +158,12 @@ pub extern "C" fn render_loop() {
         loop { sleep_ticks(1); }
     }
 
-    // Slower update to reduce flickering
-    loop {
-        unsafe {
-            let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
-            render_desktop(&mut fb);
-        }
-        sleep_ticks(30);  // 10x slower than before
+    // Render once at startup, then only on events (placeholder: sleep long)
+    unsafe {
+        let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
+        render_desktop(&mut fb);
     }
+
+    // Sleep indefinitely—display is static until input changes it
+    loop { sleep_ticks(100); }
 }
