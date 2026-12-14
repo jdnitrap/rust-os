@@ -415,6 +415,8 @@ pub extern "C" fn net_thread() {
     loop {
         nic_poll(|f| net_rx(f));
         tcp_tick();
+        ssh_accept_connection();
+        ssh_handle_sessions();
         sleep_ticks(1);
     }
 }

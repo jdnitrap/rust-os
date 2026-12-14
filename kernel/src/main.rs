@@ -87,7 +87,12 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     } else {
         kprintln!("[NET] no virtio-net device");
     }
-    if nic_present() { spawn("net", net_thread); }
+    if nic_present() {
+        spawn("net", net_thread);
+        ssh_init();
+        ssh_start_server();
+        kprintln!("[SSH] SSH server initialized on port 22");
+    }
     if virtio_gpu_init() {
         let (w, h, s) = gpu_dimensions();
         kprintln!("[GPU] virtio-gpu: {}x{} stride={} fb={:#x}", w, h, s, gpu_fb_phys());
@@ -96,6 +101,12 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         spawn("deck", deck_main);
         kprintln!("[RENDER] window manager and renderer started");
         kprintln!("[DECK] Deck shell started");
+
+        clipboard_init();
+        kprintln!("[CLIPBOARD] clipboard manager initialized");
+
+        screenshot_init();
+        kprintln!("[SCREENSHOT] screenshot tool initialized");
     } else {
         kprintln!("[GPU] no virtio-gpu device");
     }
