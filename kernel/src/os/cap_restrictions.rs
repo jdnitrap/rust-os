@@ -115,14 +115,16 @@ pub fn widget_should_be_grayed(pid: usize, cap_required: u32) -> bool {
 }
 
 pub fn render_capability_indicator(fb: &mut Framebuffer, x: u32, y: u32, pid: usize, cap: u32) {
-    unsafe {
-        if widget_should_be_enabled(pid, cap) {
-            // Draw green indicator
-            let indicator = "✓";
+    if widget_should_be_enabled(pid, cap) {
+        // Draw green indicator
+        let indicator = "✓";
+        unsafe {
             DEFAULT_FONT.draw_text(fb, x, y, indicator, Color::rgb(0x8d, 0xd2, 0x8a), Color::rgb(0x20, 0x20, 0x20));
-        } else {
-            // Draw red X indicator
-            let indicator = "✗";
+        }
+    } else {
+        // Draw red X indicator
+        let indicator = "✗";
+        unsafe {
             DEFAULT_FONT.draw_text(fb, x, y, indicator, Color::rgb(0xff, 0x74, 0x68), Color::rgb(0x20, 0x20, 0x20));
         }
     }

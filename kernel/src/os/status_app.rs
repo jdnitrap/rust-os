@@ -36,8 +36,8 @@ impl StatusApp {
     }
 
     pub fn render_title(&self, fb: &mut Framebuffer, x: u32, y: u32) {
+        let title = "System Status - Activity & Capabilities";
         unsafe {
-            let title = "System Status - Activity & Capabilities";
             DEFAULT_FONT.draw_text(
                 fb, x, y, title,
                 Color::rgb(0x7e, 0xba, 0xe4),
@@ -46,7 +46,7 @@ impl StatusApp {
         }
     }
 
-    pub fn render_cpu_metrics(&self, fb: &mut Framebuffer, mut x: u32, mut y: u32) {
+    pub fn render_cpu_metrics(&self, fb: &mut Framebuffer, x: u32, mut y: u32) {
         unsafe {
             let (cpu_metrics, _, _, _) = activity_get_metrics();
 
@@ -69,7 +69,7 @@ impl StatusApp {
         }
     }
 
-    pub fn render_memory_metrics(&self, fb: &mut Framebuffer, mut x: u32, mut y: u32) {
+    pub fn render_memory_metrics(&self, fb: &mut Framebuffer, x: u32, mut y: u32) {
         unsafe {
             let (_, mem_metrics, _, _) = activity_get_metrics();
 
@@ -98,7 +98,7 @@ impl StatusApp {
         }
     }
 
-    pub fn render_capability_chips(&self, fb: &mut Framebuffer, mut x: u32, mut y: u32) {
+    pub fn render_capability_chips(&self, fb: &mut Framebuffer, x: u32, mut y: u32) {
         unsafe {
             DEFAULT_FONT.draw_text(
                 fb, x, y, "Focused Process Capabilities:",
@@ -141,24 +141,22 @@ impl StatusApp {
     }
 
     pub fn render_all(&self, fb: &mut Framebuffer) {
-        unsafe {
-            // Update metrics before rendering
-            activity_update();
+        // Update metrics before rendering
+        activity_update();
 
-            let mut y = 70u32;
-            let x = 20u32;
+        let mut y = 70u32;
+        let x = 20u32;
 
-            self.render_title(fb, x, y);
-            y += 20;
+        self.render_title(fb, x, y);
+        y += 20;
 
-            self.render_cpu_metrics(fb, x, y);
-            y += 100;
+        self.render_cpu_metrics(fb, x, y);
+        y += 100;
 
-            self.render_memory_metrics(fb, x, y);
-            y += 70;
+        self.render_memory_metrics(fb, x, y);
+        y += 70;
 
-            self.render_capability_chips(fb, x, y);
-        }
+        self.render_capability_chips(fb, x, y);
     }
 }
 

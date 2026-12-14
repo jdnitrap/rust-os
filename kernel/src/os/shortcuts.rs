@@ -80,7 +80,7 @@ impl ShortcutManager {
     }
 
     pub fn get_help_text(&self) -> alloc::string::String {
-        let mut text = alloc::string::String::from(
+        let text = alloc::string::String::from(
             "Keyboard Shortcuts:\n\n\
              WINDOW MANAGER:\n\
              • Ctrl+Tab     : Next window\n\
