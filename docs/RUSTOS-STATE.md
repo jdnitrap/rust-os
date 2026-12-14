@@ -101,7 +101,7 @@ See `docs/LAYOUT.md` (not an FHS clone): `/bin` `/etc` read-only; `/home` `/stat
 
 ## Build and test
 ```
-tools/build.sh     # sync vault -> /home/John/rust-os-build, cargo build, user programs, initrd, kernel.iso
+tools/build.sh     # build in /home/John/github-projects/rustos/rust-os-build, cargo build, user programs, initrd, kernel.iso
 tools/test.sh      # build + 48 QEMU scenarios with assertions (ALL PASS expected); SKIP_BUILD=1 to reuse the ISO
 tools/qemu-run.sh "cmd1;;cmd2" [extra_s] [gap_s]   # drive the kernel shell over serial (RUSTOS_DISK=img attaches a virtio disk; a virtio-net NIC with QEMU user networking is on by default, RUSTOS_NET_ARGS overrides)
 tools/keytest.sh u p t ...   # PS/2 key injection via the QEMU monitor;  tools/vgatest.sh  # dump VGA text memory

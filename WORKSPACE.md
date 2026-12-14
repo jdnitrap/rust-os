@@ -2,14 +2,16 @@
 
 **Path:** `/home/John/github-projects/rustos/rust-os-build`
 
-This is the only tree. Edit, `nix develop`, build, and QEMU all happen here.
+This is the only tree. Edit, `nix develop`, build, and QEMU all happen here.  
+Old Sync Obsidian / `/home/John/rust-os-build` dual trees are gone.
 
 ## Read first
 1. `docs/CURRENT.md` — direction
-2. `docs/VALIDATION.md` — what is proven
-3. `docs/IMPROVEMENTS-OVER-LINUX.md` — better than Linux on purpose; NixOS-like, Nix-free guest
-4. `docs/desktop_environment.md` + `docs/DECK-PLAN.md` — Deck + Cellwork colors
-5. `docs/SECURITY-PROFILES.md` + `docs/GENERATIONS.md`
+2. `docs/PAUSE-POINT.md` — pick-up / leftovers
+3. `docs/VALIDATION.md` — what is proven
+4. `docs/IMPROVEMENTS-OVER-LINUX.md` — better than Linux on purpose; NixOS-like, Nix-free guest
+5. `docs/desktop_environment.md` + `docs/DECK-PLAN.md` — Deck + Cellwork colors; chrome shows gen / profile / caps
+6. `docs/SECURITY-PROFILES.md` + `docs/GENERATIONS.md`
 
 ## Build / test
 ```bash
@@ -24,3 +26,4 @@ tools/test.sh
 - Follow the current brief; no dual vault/build trees.
 - Do not revive Limine / bootloader.asm / “100% complete” status docs.
 - Prefer evidence (QEMU serial / `tools/test.sh`) over claims.
+- Historical notes only under `docs/obsidian/archive/`.

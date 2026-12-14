@@ -2,6 +2,8 @@
 
 **Direction:** **full steam ahead** (John). GUI/Deck weeks are **in scope**. See [`CURRENT.md`](CURRENT.md) and [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md).
 
+**Home:** `/home/John/github-projects/rustos/rust-os-build` only.
+
 ## Firm and green (QEMU foundation)
 - True higher-half kernel, big RAM, W^X — gates through #8 area.
 - Read-write FAT + runtime mount/umount; orphan re-parenting; ABI lint; idle IRQ checks.
@@ -10,8 +12,8 @@
 
 ## Full-steam GUI (authorized)
 - Weeks **1–16** on `main` (VirtIO-GPU → Deck → core apps → polish/file I/O). Layout: `STAGES-AND-WEEKS.md`. Snapshot: `WEEK15-SUMMARY.md`.
-- Deck product vision: `desktop_environment.md` (kept).
-- Next weeks: continue **17–40** per that layout; keep proving with QEMU + suite when behavior changes.
+- **Week 17 in progress:** Network Monitor + System Logs Viewer; Deck chrome must show **generation / security profile / caps** (better-than-Linux, not a generic DE).
+- Continue **18–40** per `DECK-PLAN.md` / stages layout; prove with QEMU + suite when behavior changes.
 
 ## Still open (do not drop)
 1. Complete **`-smp 2` full `tools/test.sh`** + soak; then more of `SMP-INVENTORY.md`.
@@ -23,5 +25,7 @@
 ## Out of scope until John opens
 Metal install / USB-probe *implementation* (doc only: `USB-PROBE.md`), Wi-Fi, primary-laptop wipe risk, bash-scale shell feature explosion.
 
-## Commits
-Foundation checkpoint examples: `ad3211f`, `2aa1c76`. GUI weeks continue on `main` through current HEAD — use `git log -1`.
+## Workspace hygiene (done)
+- Single git tree; dual vault/build removed.
+- Stale Limine / “100% complete” scaffold docs removed; phase handoffs archived under `docs/obsidian/archive/`.
+- Tools default to this repo (`tools/build.sh`, `tools/rustos-build`).

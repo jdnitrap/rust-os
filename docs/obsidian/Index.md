@@ -1,22 +1,22 @@
-# RustOS
+# RustOS index
 
-Vault home for the **Rust OS** project (general-purpose ambition; QEMU teaching kernel first).
+**Only working tree:** `/home/John/github-projects/rustos/rust-os-build`
 
-## Repo (lives only in the vault — same idea as flakebasic)
-- **Only path:** `/home/John/Sync Obsidian/RustOS/rust-os`
-- Branch: `main` → https://github.com/jdnitrap/rust-os (public).
-- Not under `~/github-projects/` (vault is the working tree).
-- **Start here:** `docs/CURRENT.md`, `docs/STAGES-AND-WEEKS.md`, `docs/desktop_environment.md`
-- Continuity: `README2.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/milestones.md`, `docs/VALIDATION.md`
-- Vault markdown notes in this folder sit **beside** the clone for Obsidian; they are also mirrored in-repo at `rust-os/docs/obsidian/` and on GitHub.
+Read first: `WORKSPACE.md`, then `docs/CURRENT.md`.
 
-## Notes in this folder
-- [[RustOS/Workflow|Workflow]] — Claude codes/runs; Grok reviews and briefs
-- [[RustOS/Status|Status]] — historical early boot claims (see CURRENT.md for truth)
-- [[RustOS/Build QEMU|Build QEMU]] — podman + bootimage + serial
-- [[RustOS/Code review 2026-12-11|Code review 2026-12-11]] — frozen-tree review + rustc evidence
-- [[RustOS/Teaching plan|Teaching plan]] — original feasibility / L0–L3 plan
+## Core docs
+- `docs/CURRENT.md` — direction
+- `docs/VALIDATION.md` — proven in QEMU
+- `docs/IMPROVEMENTS-OVER-LINUX.md` — better than Linux, not a clone
+- `docs/GENERATIONS.md` — NixOS-like, Nix-free guest
+- `docs/SECURITY-PROFILES.md` — strict / compat
+- `docs/desktop_environment.md` + `docs/DECK-PLAN.md` — Deck + colors
+- `docs/STAGES-AND-WEEKS.md` — week map
 
-## Related
-- Distinct from **Nixron** (NixOS app platform).
-- Inspiration only: Redox (not a clone target; not LLM-contribution friendly).
+## Ops notes
+- [[Claude pitfalls]]
+- [[Workflow]]
+- [[Build QEMU]]
+- [[Status]]
+
+Old vault/Limine handoff notes live under `docs/obsidian/archive/`.

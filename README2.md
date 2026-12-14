@@ -3,7 +3,7 @@
 **Purpose of this file:** Preserve project vision, decisions, and design discussions so nothing is lost if AI sessions (Grok / Claude) or chat history disappear.
 
 **Project name:** Rust OS  
-**Location:** `/home/John/Sync Obsidian/RustOS/rust-os`  
+**Location:** `/home/John/github-projects/rustos/rust-os-build`  
 **Last captured:** 2026-12-11  
 
 Related files:
@@ -184,7 +184,7 @@ Avoid repeatedly framing Rust OS as “Linux.” Linux is one historical analogy
 
 ## 11. Repo / publishing
 
-- Local path: `/home/John/Sync Obsidian/RustOS/rust-os`  
+- Local path: `/home/John/github-projects/rustos/rust-os-build`  
 - As of capture: **local git only**, no GitHub remote unless user requests  
 - When publishing: create `jdnitrap/rust-os` (or chosen name) only on explicit ask  
 

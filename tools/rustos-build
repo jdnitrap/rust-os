@@ -12,7 +12,7 @@ Generations are immutable: files are made read-only and an existing generation i
 """
 import hashlib, io, json, os, re, shutil, stat, sys, tarfile, time
 
-BUILD = os.environ.get("RUSTOS_BUILD", "/home/John/rust-os-build")
+BUILD = os.environ.get("RUSTOS_BUILD", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATE = os.environ.get("RUSTOS_STATE", os.path.join(BUILD, "system"))
 KERNEL = os.environ.get("RUSTOS_KERNEL", os.path.join(BUILD, "target/x86_64-unknown-none/release/kernel"))
 BINDIR = os.environ.get("RUSTOS_BINDIR", os.path.join(BUILD, "out/stage/bin"))
