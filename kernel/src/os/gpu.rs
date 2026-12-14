@@ -73,8 +73,13 @@ pub fn gpu_backend() -> &'static str {
 
 /// Initialize GPU: try VirtIO-GPU (MMIO or I/O), fallback to Bochs FB. Returns true if any GPU found.
 pub fn virtio_gpu_init() -> bool {
+    // Debug: list all PCI devices found
+    com1_write_string("[DEBUG] PCI devices found:\n");
+    pci_dump();
+
     // Try modern VirtIO-GPU with MMIO (memory BAR)
     if let Some(d) = pci_find(0x1af4, 0x1050) {
+        com1_write_string("[GPU] Found VirtIO-GPU device (MMIO)\n");
         if let Some(gpu) = init_virtio_mmio(d) {
             unsafe { GPU = Some(gpu); }
             return true;
@@ -99,9 +104,19 @@ fn init_virtio_mmio(d: PciDev) -> Option<Gpu> {
     unsafe {
         let dev = d.dev as u32;
 
+        com1_write_string("[GPU-DEBUG] init_virtio_mmio: bar0=");
+        com1_write_hex(d.bar0 as u64);
+        com1_write_string("\n");
+
         // Check for memory BAR (bit 0 == 0)
         if (d.bar0 & 1) != 0 {
+            com1_write_string("[GPU-DEBUG] BAR0 is I/O port, not memory\n");
             return None;  // Not a memory BAR
+        }
+
+        if d.bar0 == 0 {
+            com1_write_string("[GPU-DEBUG] BAR0 is uninitialized (0x0)\n");
+            return None;
         }
 
         // Enable memory space + bus mastering
@@ -111,9 +126,19 @@ fn init_virtio_mmio(d: PciDev) -> Option<Gpu> {
         let mmio_addr = d.bar0 & !0xf;  // Mask off low 4 bits (flags)
         let mmio_virt = p2v(mmio_addr as u64);  // Map to kernel virtual address
 
+        com1_write_string("[GPU-DEBUG] mmio_addr=");
+        com1_write_hex(mmio_addr as u64);
+        com1_write_string(" mmio_virt=");
+        com1_write_hex(mmio_virt);
+        com1_write_string("\n");
+
         // Test MMIO access with vendor ID read (should be 0x1af4 for VirtIO)
         let vendor = unsafe { core::ptr::read_volatile((mmio_virt + 8) as *const u32) };
+        com1_write_string("[GPU-DEBUG] vendor read=");
+        com1_write_hex(vendor as u64);
+        com1_write_string("\n");
         if vendor != 0x1af4 {
+            com1_write_string("[GPU-DEBUG] vendor mismatch\n");
             return None;
         }
 
