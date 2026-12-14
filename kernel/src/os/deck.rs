@@ -141,9 +141,9 @@ unsafe fn render_deck_taskbar(fb: &mut Framebuffer) {
     DEFAULT_FONT.draw_text(fb, w - 100, taskbar_y + 12, time_str, DECK_WHITE, Color::rgb(0x1a, 0x1a, 0x1a));
 }
 
-/// Render Deck branding (snowflake logo placeholder)
+/// Render Deck chrome (generation, profile, capabilities)
 unsafe fn render_deck_branding(fb: &mut Framebuffer) {
-    // Draw simple snowflake pattern in top-left corner
+    // Top-left: Snowflake logo + Deck branding
     let x = 20u32;
     let y = 20u32;
 
@@ -159,6 +159,21 @@ unsafe fn render_deck_branding(fb: &mut Framebuffer) {
 
     // Brand text
     DEFAULT_FONT.draw_text(fb, x + 12, y + 1, "Deck", DECK_WHITE, Color::rgb(0x2a, 0x2a, 0x2a));
+
+    // Top bar chrome: generation, profile, caps
+    let gen_str = alloc::format!("GEN {}", generation());
+    DEFAULT_FONT.draw_text(fb, 200, 25, &gen_str, Color::rgb(0x7e, 0xba, 0xe4), Color::rgb(0x2a, 0x2a, 0x2a));
+
+    let profile = if is_strict() { "STRICT" } else { "COMPAT" };
+    let profile_color = if is_strict() {
+        Color::rgb(0xff, 0x74, 0x68) // Red for strict
+    } else {
+        Color::rgb(0xf0, 0xb9, 0x50) // Yellow for compat
+    };
+    DEFAULT_FONT.draw_text(fb, 350, 25, profile, profile_color, Color::rgb(0x2a, 0x2a, 0x2a));
+
+    // Capability indicator
+    DEFAULT_FONT.draw_text(fb, 500, 25, "CAPS: session", Color::rgb(0x8d, 0xd2, 0x8a), Color::rgb(0x2a, 0x2a, 0x2a));
 }
 
 /// Main Deck shell event loop
@@ -172,6 +187,8 @@ pub extern "C" fn deck_main() {
     spawn("sysmon", sysmon_main);
     spawn("settings", settings_main);
     spawn("browser", browser_main);
+    spawn("netmon", netmon_main);
+    spawn("logsviewer", logsviewer_main);
 
     // Create demo windows
     deck_create_demo("Welcome", 100, 100);

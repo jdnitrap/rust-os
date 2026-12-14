@@ -87,3 +87,7 @@ pub mod browser;
 pub use browser::*;
 pub mod fileops;
 pub use fileops::*;
+pub mod netmon;
+pub use netmon::*;
+pub mod logsviewer;
+pub use logsviewer::*;
