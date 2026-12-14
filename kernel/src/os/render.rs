@@ -35,7 +35,76 @@ unsafe fn render_window(fb: &mut Framebuffer, window: &Window) {
 
     let content_y = y + title_height;
     let content_h = if h > title_height { h - title_height } else { 0 };
-    fb.fill_rect(x, content_y, w, content_h, Color::rgb(0xf0, 0xf0, 0xf0));
+
+    // Render application-specific content based on window title
+    let title = window.title.as_str();
+    if title.contains("Terminal") {
+        render_terminal_content(fb, x, content_y, w, content_h);
+    } else if title.contains("File") || title.contains("Files") {
+        render_files_content(fb, x, content_y, w, content_h);
+    } else if title.contains("Settings") {
+        render_settings_content(fb, x, content_y, w, content_h);
+    } else if title.contains("Help") || title.contains("Welcome") {
+        render_help_content(fb, x, content_y, w, content_h);
+    } else {
+        fb.fill_rect(x, content_y, w, content_h, Color::rgb(0xf0, 0xf0, 0xf0));
+    }
+}
+
+unsafe fn render_terminal_content(fb: &mut Framebuffer, x: u32, y: u32, w: u32, h: u32) {
+    fb.fill_rect(x, y, w, h, Color::BLACK);
+
+    // Show terminal lines
+    let lines_to_show = core::cmp::min(h / 12, 20);
+    let mut line_y = y + 4;
+
+    DEFAULT_FONT.draw_text(fb, x + 4, line_y, "rustos@deck:~$", Color::rgb(0, 255, 0), Color::BLACK);
+    line_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 4, line_y, "Type 'help' for commands", Color::rgb(0, 200, 0), Color::BLACK);
+}
+
+unsafe fn render_files_content(fb: &mut Framebuffer, x: u32, y: u32, w: u32, h: u32) {
+    fb.fill_rect(x, y, w, h, Color::rgb(0xf5, 0xf5, 0xf5));
+
+    let mut file_y = y + 4;
+    DEFAULT_FONT.draw_text(fb, x + 4, file_y, "Name", Color::BLACK, Color::rgb(0xf5, 0xf5, 0xf5));
+    file_y += 14;
+
+    DEFAULT_FONT.draw_text(fb, x + 8, file_y, "boot/", Color::rgb(0, 0, 200), Color::rgb(0xf5, 0xf5, 0xf5));
+    file_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, file_y, "kernel/", Color::rgb(0, 0, 200), Color::rgb(0xf5, 0xf5, 0xf5));
+    file_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, file_y, "etc/", Color::rgb(0, 0, 200), Color::rgb(0xf5, 0xf5, 0xf5));
+    file_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, file_y, "readme.txt", Color::BLACK, Color::rgb(0xf5, 0xf5, 0xf5));
+}
+
+unsafe fn render_settings_content(fb: &mut Framebuffer, x: u32, y: u32, w: u32, h: u32) {
+    fb.fill_rect(x, y, w, h, Color::rgb(0xf0, 0xf0, 0xf0));
+
+    let mut set_y = y + 4;
+    DEFAULT_FONT.draw_text(fb, x + 4, set_y, "RustOS System Settings", Color::BLACK, Color::rgb(0xf0, 0xf0, 0xf0));
+    set_y += 14;
+
+    DEFAULT_FONT.draw_text(fb, x + 8, set_y, "Display: 1024x768 RGBA", Color::BLACK, Color::rgb(0xf0, 0xf0, 0xf0));
+    set_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, set_y, "GPU: Bochs/VirtIO", Color::BLACK, Color::rgb(0xf0, 0xf0, 0xf0));
+    set_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, set_y, "Memory: OK", Color::BLACK, Color::rgb(0xf0, 0xf0, 0xf0));
+}
+
+unsafe fn render_help_content(fb: &mut Framebuffer, x: u32, y: u32, w: u32, h: u32) {
+    fb.fill_rect(x, y, w, h, Color::rgb(0xf5, 0xf5, 0xff));
+
+    let mut help_y = y + 4;
+    DEFAULT_FONT.draw_text(fb, x + 4, help_y, "Welcome to RustOS Deck", Color::rgb(0x20, 0x60, 0xc0), Color::rgb(0xf5, 0xf5, 0xff));
+    help_y += 14;
+
+    DEFAULT_FONT.draw_text(fb, x + 8, help_y, "A minimal GUI desktop in Rust", Color::BLACK, Color::rgb(0xf5, 0xf5, 0xff));
+    help_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, help_y, "Click taskbar buttons to open apps", Color::BLACK, Color::rgb(0xf5, 0xf5, 0xff));
+    help_y += 12;
+    DEFAULT_FONT.draw_text(fb, x + 8, help_y, "Drag windows to move them", Color::BLACK, Color::rgb(0xf5, 0xf5, 0xff));
 }
 
 unsafe fn render_cursor(fb: &mut Framebuffer) {
@@ -64,27 +133,9 @@ pub extern "C" fn render_loop() {
         loop { sleep_ticks(1); }
     }
 
-    // Demo: move cursor in bouncing pattern for visual testing
-    let mut cursor_x: i32 = 512;
-    let mut cursor_y: i32 = 384;
-    let mut dx: i32 = 2;
-    let mut dy: i32 = 1;
-
     loop {
         unsafe {
             let mut fb = Framebuffer::from_phys(gpu_fb_phys(), w, h, s);
-
-            // Demo: update cursor position (bouncing within center area)
-            cursor_x += dx;
-            cursor_y += dy;
-            if cursor_x <= 50 || cursor_x >= (w as i32 - 50) {
-                dx = -dx;
-            }
-            if cursor_y <= 100 || cursor_y >= (h as i32 - 100) {
-                dy = -dy;
-            }
-            input_mouse_move(cursor_x, cursor_y);
-
             render_desktop(&mut fb);
         }
         sleep_ticks(3);

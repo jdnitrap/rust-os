@@ -9,11 +9,11 @@ pub static PREEMPT: AtomicBool = AtomicBool::new(false);
 pub fn ticks() -> u64 { TICKS.load(Ordering::Relaxed) }
 
 /// Hardware interrupts taken, by source: 0 timer, 1 keyboard, 2 serial, 3 anything else (should stay 0 on QEMU).
-pub static IRQ_COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
-pub fn irq_counts() -> [u64; 4] { [IRQ_COUNT[0].load(Ordering::Relaxed), IRQ_COUNT[1].load(Ordering::Relaxed), IRQ_COUNT[2].load(Ordering::Relaxed), IRQ_COUNT[3].load(Ordering::Relaxed)] }
+pub static IRQ_COUNT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+pub fn irq_counts() -> [u64; 5] { [IRQ_COUNT[0].load(Ordering::Relaxed), IRQ_COUNT[1].load(Ordering::Relaxed), IRQ_COUNT[2].load(Ordering::Relaxed), IRQ_COUNT[3].load(Ordering::Relaxed), IRQ_COUNT[4].load(Ordering::Relaxed)] }
 
 pub fn irq_handler(vec: u64) {
-    IRQ_COUNT[match vec { 32 => 0, 33 => 1, 36 => 2, _ => 3 }].fetch_add(1, Ordering::Relaxed);
+    IRQ_COUNT[match vec { 32 => 0, 33 => 1, 36 => 2, 44 => 4, _ => 3 }].fetch_add(1, Ordering::Relaxed);
     unsafe {
         if vec == 32 {
             TICKS.fetch_add(1, Ordering::Relaxed);
@@ -21,6 +21,8 @@ pub fn irq_handler(vec: u64) {
             kbd_irq();
         } else if vec == 36 {
             serial_irq();
+        } else if vec == 44 {
+            mouse_irq();
         }
         if vec >= 40 {
             outb(0xA0, 0x20);
@@ -44,12 +46,24 @@ pub fn i8042_wait_read() { unsafe { while inb(0x64) & 1 == 0 {} } }
 pub fn kbd_init() {
     unsafe {
         while inb(0x64) & 1 != 0 { let _ = inb(0x60); } // flush
-        i8042_wait_write(); outb(0x64, 0xAE);           // enable port 1
+        i8042_wait_write(); outb(0x64, 0xAE);           // enable port 1 (keyboard)
+        i8042_wait_write(); outb(0x64, 0xA8);           // enable port 2 (mouse)
         i8042_wait_write(); outb(0x64, 0x20);           // read config
         i8042_wait_read();
-        let cfg = (inb(0x60) | 1) & !0x10;              // IRQ1 on, clock on
+        let cfg = inb(0x60);
+        let cfg = (cfg | 0x03) & !0x10;                 // IRQ1 + IRQ12 on, clock on
         i8042_wait_write(); outb(0x64, 0x60);
         i8042_wait_write(); outb(0x60, cfg);
+
+        // Initialize mouse
+        i8042_wait_write(); outb(0x64, 0xD4);           // next byte is for mouse
+        i8042_wait_write(); outb(0x60, 0xF6);           // reset mouse
+        i8042_wait_read(); let _ = inb(0x60);           // ack
+        i8042_wait_read(); let _ = inb(0x60);           // self-test result
+
+        i8042_wait_write(); outb(0x64, 0xD4);           // next byte is for mouse
+        i8042_wait_write(); outb(0x60, 0xF4);           // enable mouse
+        i8042_wait_read(); let _ = inb(0x60);           // ack
     }
 }
 
@@ -60,7 +74,7 @@ pub fn pic_pit_init() {
         outb(0x21, 32);   outb(0xA1, 40);         // ICW2 vector offsets
         outb(0x21, 4);    outb(0xA1, 2);          // ICW3
         outb(0x21, 1);    outb(0xA1, 1);          // ICW4
-        outb(0x21, 0xEC); outb(0xA1, 0xFF);       // unmask IRQ0, IRQ1, IRQ4 (COM1)
+        outb(0x21, 0xEC); outb(0xA1, 0xEF);       // unmask IRQ0, IRQ1, IRQ4 (COM1); unmask IRQ12 (mouse)
         let div: u16 = 11932;                     // ~100 Hz
         outb(0x43, 0x36);
         outb(0x40, (div & 0xff) as u8);

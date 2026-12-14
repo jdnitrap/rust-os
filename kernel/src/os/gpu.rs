@@ -142,10 +142,15 @@ fn init_virtio_io(d: PciDev) -> Option<Gpu> {
 
 fn init_bochs_fb() -> Option<Gpu> {
     // Try to find Bochs/STDVGA device (1234:1111) for fallback framebuffer
-    if let Some(d) = pci_find(0x1234, 0x1111) {
+    if let Some(_d) = pci_find(0x1234, 0x1111) {
         unsafe {
-            // For now, just return a minimal Bochs FB structure
-            // Real implementation would probe actual framebuffer from BIOS
+            // Allocate framebuffer from RAM (1024x768 RGBA8888 = 3MB = 768 pages)
+            let fb_pages = 768;
+            let fb_phys = match alloc_frames_contig(fb_pages) {
+                Some(f) => f,
+                None => return None,
+            };
+
             return Some(Gpu {
                 backend: GpuBackend::BochsFb,
                 io: 0,
@@ -157,7 +162,7 @@ fn init_bochs_fb() -> Option<Gpu> {
                 width: 1024,
                 height: 768,
                 stride: 1024 * 4,
-                fb_phys: 0xfd000000,  // Standard Bochs framebuffer location
+                fb_phys,  // Use allocated frames, not fixed device address
             });
         }
     }
