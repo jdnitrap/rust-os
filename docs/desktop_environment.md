@@ -33,7 +33,7 @@ Denial toast example: `[CAP] deny dmesg needs=log` → optional one-click “run
 
 1. **Top bar (Deck)** — host · gen · profile · clock · net · power  
 2. **Main area** — 1–4 tiles (terminal first-class; editor; files; status)  
-3. **Launcher** — packages from **this generation only** (no global “all apps on earth”)  
+3. **Launcher** — packages from **this generation only** (no global “all apps on earth”); later also **Flatpak-like** sandboxed apps from `/state` (Flatpak capability — not a Linux Flatpak host; see `IMPROVEMENTS-OVER-LINUX.md` §24)  
 4. **No nested start-menu archaeology** — search + pinned from `configuration.rustos`
 
 ## Apps (tiny set)

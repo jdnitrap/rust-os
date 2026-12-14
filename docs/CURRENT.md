@@ -7,7 +7,7 @@
 **John’s call:** **full steam ahead** — firm-ground QEMU OS **plus** Deck/GUI weeks.
 
 ## Product north star
-**Better than Linux on purpose — not a Linux clone.** Small Rust kernel; least privilege (strict/compat + caps); flat layout; NixOS-like generations with a **Nix-free guest**; Deck chrome that shows **generation / profile / caps** (see `IMPROVEMENTS-OVER-LINUX.md`, `desktop_environment.md`, `DECK-PLAN.md`).
+**Better than Linux on purpose — not a Linux clone.** Small Rust kernel; least privilege (strict/compat + caps); flat layout; NixOS-like generations with a **Nix-free guest**; Deck chrome that shows **generation / profile / caps**; **Flatpak capability** for sandboxed apps without becoming a Linux Flatpak host (see `IMPROVEMENTS-OVER-LINUX.md` §24, `desktop_environment.md`, `DECK-PLAN.md`).
 
 ## Active tracks
 1. **Stages & weeks (GUI / Deck)** — [`STAGES-AND-WEEKS.md`](STAGES-AND-WEEKS.md), [`DECK-PLAN.md`](DECK-PLAN.md). Weeks **1–16 landed**; **Week 17+** (Network Monitor, Logs Viewer, and Deck chrome honesty).

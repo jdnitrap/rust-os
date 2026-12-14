@@ -617,19 +617,24 @@ Night theme (default):
 
 ### PHASE 7: Package Manager + SSH + Additional Tools (Weeks 18–19)
 
-#### Week 18: Package Manager
+#### Week 18: Package Manager (+ Flatpak capability path)
+
+**Product:** generation-friendly packages under RustOS layout (`/state`, not FHS `/usr`). Also start **Flatpak capability** — sandboxed app bundles that feel like Flatpak without cloning Linux Flatpak hosts (see `IMPROVEMENTS-OVER-LINUX.md` §24).
 
 **Days 1–2: Package Registry**
 - Define package format (name, version, dependencies, install script)
-- Build simple package repo (just file list in /packages)
+- Extend format with **sandbox / caps metadata** (Flatpak-like: confined paths, required caps)
+- Build simple package repo (file list in `/packages` or `/state/packages`)
 - Implement package listing (show available packages)
 - Implement package query (show details for a package)
+- Mark package *kind*: `system` | `user` | `flatpak-like` (honest labels)
 
 **Days 3: Install Workflow**
-- Download package (from /packages repo)
+- Download package (from `/packages` repo)
 - Run install script (extract files, set permissions)
-- Track installed packages
+- Track installed packages under `/state` (mutable); never pretend RO generation `/bin` is apt
 - Handle dependencies (install required packages first)
+- For flatpak-like: install into a sandboxed app dir; record caps in metadata
 
 **Day 4: Uninstall Workflow**
 - Uninstall package (remove files, run cleanup script)
@@ -637,11 +642,11 @@ Night theme (default):
 
 **Day 5: GUI Integration**
 - Package browser UI (list packages, search, install button)
-- Show installed/available status
-- Display package details (version, dependencies, description)
-- Commit: "Package manager: install/uninstall, dependency resolution"
+- Show installed/available status + kind (including Flatpak-like)
+- Display package details (version, dependencies, description, sandbox/caps)
+- Commit: "Package manager: install/uninstall, dependency resolution, Flatpak-like path"
 
-**Deliverable:** Can install new programs
+**Deliverable:** Can install new programs; Flatpak capability is designed and at least stubbed/partially working — not a Linux Flatpak clone
 
 ---
 

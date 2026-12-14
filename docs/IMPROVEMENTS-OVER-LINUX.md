@@ -38,6 +38,7 @@ They are not two competing checklists. Improvements are **constraints and goals*
 | Strict vs compat (daily-driver escape hatch) | **M12** → enables **M13/M14** (§21, §22) |
 | Reproducible builds / flake | **M0** ongoing + **M11** |
 | Starter packages | **M15** |
+| Flatpak capability (sandboxed bundles) | **M15** + Deck Week 18+ (§24) |
 | Wi-Fi / GPU / GUI / wide hardware | **M16–M19** |
 | Observability / flight recorder / fuzzing | Harden during **M8–M10+**, not a separate M |
 | Tiny ABI / unsafe budget | Continuous; review at each checkpoint |
@@ -267,6 +268,25 @@ configuration.*          # nix-style or other syntax
         ▼
   boot menu → RustOS gen 42
 ```
+
+---
+
+## 24. Flatpak capability (sandboxed apps — better than a Linux clone)
+
+**John (product):** RustOS needs **Flatpak capability** — install and run sandboxed desktop apps without becoming a Linux distro.
+
+| Intent | Detail |
+|--------|--------|
+| Why | Daily-driver apps need isolation; Flatpak is the mental model users know |
+| Not | Shipping a Linux userland just to run upstream Flatpak as-is |
+| Better than Linux | Sandboxes map onto **RustOS caps + strict/compat**, RO generations, and `/state` — not ambient root + bubblewrap-on-Linux only |
+| Near-term | Flatpak-**like** bundles: name/version, confined filesystem, explicit caps, install under `/state` or generation-friendly paths; Deck package UI can list/install them |
+| Mid-term | Import **Flatpak/OSTree-shaped** artifacts where practical (metadata, app dirs), still enforced by RustOS policy |
+| Long-term | Optional Linux-ABI / compat path only if John opens it — never the default identity of the OS |
+
+**Ties to:** Week 18+ package manager (`DECK-PLAN.md`), M15 starter packages, M12 caps, Deck chrome honesty.
+
+**Non-goals:** nixpkgs-scale mirrors; “every Flathub app tomorrow”; pretending we are Debian/Fedora Flatpak hosts.
 
 ---
 
