@@ -3,14 +3,23 @@ use super::*;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-// Package Manager application (Week 18: Package Distribution)
-// Package registry, install/uninstall, generation-aware installation paths
+// Package Manager application (Week 18: Package Distribution + Flatpak-like capability)
+// Package registry with generation-aware and sandboxed app support
+
+#[derive(Clone, Copy, Debug)]
+pub enum PackageKind {
+    Normal,      // System app: installed to /bin
+    FlatpakLike, // Sandboxed app: confined under /state/apps
+}
 
 pub struct Package {
     pub name: String,
     pub version: String,
     pub description: String,
+    pub kind: PackageKind,
     pub dependencies: Vec<String>,
+    pub sandbox_path: Option<String>, // /state/apps/{name} for flatpak-like
+    pub required_caps: Vec<&'static str>, // Capabilities needed
     pub size: u64,
     pub installed: bool,
 }
@@ -45,22 +54,16 @@ impl PackageManager {
     }
 
     fn init_registry(&mut self) {
-        // Simple package registry (would be loaded from /state/packages/registry in production)
+        // System packages (Normal: installed to /bin)
         self.available_packages.push(Package {
             name: String::from("busybox"),
             version: String::from("1.35.0"),
             description: String::from("Swiss army knife of utilities (shell, utils)"),
+            kind: PackageKind::Normal,
             dependencies: Vec::new(),
+            sandbox_path: None,
+            required_caps: Vec::new(),
             size: 512 * 1024,
-            installed: false,
-        });
-
-        self.available_packages.push(Package {
-            name: String::from("vim"),
-            version: String::from("9.0.0"),
-            description: String::from("Text editor"),
-            dependencies: alloc::vec![String::from("ncurses")],
-            size: 2048 * 1024,
             installed: false,
         });
 
@@ -68,7 +71,10 @@ impl PackageManager {
             name: String::from("ncurses"),
             version: String::from("6.4"),
             description: String::from("Terminal control library"),
+            kind: PackageKind::Normal,
             dependencies: Vec::new(),
+            sandbox_path: None,
+            required_caps: Vec::new(),
             size: 512 * 1024,
             installed: false,
         });
@@ -77,7 +83,10 @@ impl PackageManager {
             name: String::from("git"),
             version: String::from("2.39.0"),
             description: String::from("Version control system"),
+            kind: PackageKind::Normal,
             dependencies: alloc::vec![String::from("openssl"), String::from("zlib")],
+            sandbox_path: None,
+            required_caps: Vec::new(),
             size: 8192 * 1024,
             installed: false,
         });
@@ -86,7 +95,10 @@ impl PackageManager {
             name: String::from("openssl"),
             version: String::from("3.1.0"),
             description: String::from("Cryptography library"),
+            kind: PackageKind::Normal,
             dependencies: Vec::new(),
+            sandbox_path: None,
+            required_caps: Vec::new(),
             size: 4096 * 1024,
             installed: false,
         });
@@ -95,8 +107,48 @@ impl PackageManager {
             name: String::from("zlib"),
             version: String::from("1.2.13"),
             description: String::from("Compression library"),
+            kind: PackageKind::Normal,
             dependencies: Vec::new(),
+            sandbox_path: None,
+            required_caps: Vec::new(),
             size: 256 * 1024,
+            installed: false,
+        });
+
+        // Flatpak-like sandboxed apps (confined under /state/apps)
+        self.available_packages.push(Package {
+            name: String::from("gedit-like"),
+            version: String::from("1.0.0"),
+            description: String::from("Text editor (sandboxed, Flatpak-like)"),
+            kind: PackageKind::FlatpakLike,
+            dependencies: Vec::new(),
+            sandbox_path: Some(String::from("/state/apps/gedit-like")),
+            required_caps: alloc::vec!["fs:ro:/etc", "fs:rw:/home"],
+            size: 8192 * 1024,
+            installed: false,
+        });
+
+        self.available_packages.push(Package {
+            name: String::from("firefox-like"),
+            version: String::from("2.0.0"),
+            description: String::from("Web browser (sandboxed, Flatpak-like)"),
+            kind: PackageKind::FlatpakLike,
+            dependencies: Vec::new(),
+            sandbox_path: Some(String::from("/state/apps/firefox-like")),
+            required_caps: alloc::vec!["net:egress", "fs:ro:/etc", "fs:rw:/state/cache"],
+            size: 32768 * 1024,
+            installed: false,
+        });
+
+        self.available_packages.push(Package {
+            name: String::from("vlc-like"),
+            version: String::from("1.5.0"),
+            description: String::from("Media player (sandboxed, Flatpak-like)"),
+            kind: PackageKind::FlatpakLike,
+            dependencies: Vec::new(),
+            sandbox_path: Some(String::from("/state/apps/vlc-like")),
+            required_caps: alloc::vec!["fs:ro:/home", "audio"],
+            size: 24576 * 1024,
             installed: false,
         });
     }
@@ -131,11 +183,15 @@ impl PackageManager {
                 // In production:
                 // 1. Check dependencies
                 // 2. Download/extract package
-                // 3. Install to /state/packages/ or symlink to /bin
+                // 3. For Normal: install to /bin, potentially trigger generation rebuild
+                //    For FlatpakLike: extract to /state/apps/{name}, set up sandbox confinement
                 // 4. Update /state/packages/installed.txt
-                // 5. Potentially trigger generation rebuild
 
-                self.install_progress = Some(alloc::format!("Installing {}...", name));
+                let install_msg = match pkg.kind {
+                    PackageKind::Normal => alloc::format!("Installing {} to /bin...", name),
+                    PackageKind::FlatpakLike => alloc::format!("Installing {} (sandboxed) to /state/apps...", name),
+                };
+                self.install_progress = Some(install_msg);
                 pkg.installed = true;
                 self.installed_packages.push(String::from(name));
                 self.install_progress = Some(alloc::format!("✓ {} installed", name));
@@ -150,9 +206,9 @@ impl PackageManager {
             if pkg.installed {
                 // In production:
                 // 1. Check for dependents
-                // 2. Remove files
+                // 2. Remove files from /bin or /state/apps/{name}
                 // 3. Update /state/packages/installed.txt
-                // 4. Potentially trigger generation rebuild
+                // 4. Potentially trigger generation rebuild for Normal packages
 
                 self.install_progress = Some(alloc::format!("Uninstalling {}...", name));
                 pkg.installed = false;
@@ -190,7 +246,7 @@ impl PackageManager {
                 }
             }
             b'/' => {
-                // Clear search (simple for now)
+                // Clear search
                 self.search_filter.clear();
             }
             b'a' => {
@@ -220,6 +276,13 @@ impl PackageManager {
             alloc::format!("{} MB", bytes / (1024 * 1024))
         }
     }
+
+    pub fn kind_label(kind: PackageKind) -> &'static str {
+        match kind {
+            PackageKind::Normal => "system",
+            PackageKind::FlatpakLike => "flatpak-like",
+        }
+    }
 }
 
 static PKGMGR: SpinLock<Option<PackageManager>> = SpinLock::new(None);
@@ -230,7 +293,7 @@ pub fn pkgmgr_init() -> Option<WindowId> {
         150,
         50,
         1000,
-        550,
+        600,
     )?;
 
     let mut m = PKGMGR.lock();
@@ -286,26 +349,26 @@ pub unsafe fn pkgmgr_render(fb: &mut Framebuffer) {
         y += 10;
 
         // Package list header
-        DEFAULT_FONT.draw_text(fb, 60, y, "Package              Ver      Size      Deps  Status",
+        DEFAULT_FONT.draw_text(fb, 60, y, "Package              Kind         Size      Sandbox/Caps",
                               Color::rgb(0xf6, 0xf2, 0xe6), Color::rgb(0x10, 0x14, 0x1f));
         y += 16;
 
         // Package entries
         let filtered = mgr.get_filtered_packages();
         for (i, pkg) in filtered.iter().take(28).enumerate() {
-            let status = if pkg.installed { "✓ installed" } else { "○ available" };
+            let status = if pkg.installed { "✓" } else { "○" };
             let status_color = if pkg.installed {
                 Color::rgb(0x8d, 0xd2, 0x8a) // Green
             } else {
                 Color::rgb(0xd3, 0xcf, 0xc3) // Gray
             };
 
-            let focus_marker = if i == mgr.selected_index { "→ " } else { "  " };
-            let deps_str = alloc::format!("{}", pkg.dependencies.len());
+            let kind_str = PackageManager::kind_label(pkg.kind);
+            let focus_marker = if i == mgr.selected_index { "→" } else { " " };
 
-            let line = alloc::format!("{}  {:<20} {:<8} {:<9} {:<5} {}",
-                focus_marker, pkg.name, pkg.version,
-                PackageManager::format_size(pkg.size), deps_str, status);
+            let line = alloc::format!("{} {} {:<20} {:<12} {:<9}",
+                focus_marker, status, pkg.name, kind_str,
+                PackageManager::format_size(pkg.size));
 
             let display = if line.len() > 115 { &line[..115] } else { line.as_str() };
 
@@ -336,6 +399,28 @@ pub unsafe fn pkgmgr_render(fb: &mut Framebuffer) {
             let desc_line = alloc::format!("Description: {}", pkg.description);
             let display = if desc_line.len() > 115 { &desc_line[..115] } else { desc_line.as_str() };
             DEFAULT_FONT.draw_text(fb, 60, y, display, Color::rgb(0xd3, 0xcf, 0xc3), Color::rgb(0x10, 0x14, 0x1f));
+            y += 14;
+
+            // Show sandbox/caps info for flatpak-like apps
+            if let PackageKind::FlatpakLike = pkg.kind {
+                if let Some(path) = &pkg.sandbox_path {
+                    let sandbox_line = alloc::format!("Sandbox: {} (confined, strict profile)", path);
+                    let display = if sandbox_line.len() > 115 { &sandbox_line[..115] } else { sandbox_line.as_str() };
+                    DEFAULT_FONT.draw_text(fb, 60, y, display, Color::rgb(0xb9, 0xa0, 0xf5), Color::rgb(0x10, 0x14, 0x1f));
+                    y += 14;
+                }
+
+                if !pkg.required_caps.is_empty() {
+                    let caps_str = alloc::format!("Capabilities: {}",
+                        if pkg.required_caps.len() > 3 {
+                            alloc::format!("{} + {} more", pkg.required_caps[0], pkg.required_caps.len() - 1)
+                        } else {
+                            pkg.required_caps.join(", ")
+                        });
+                    let display = if caps_str.len() > 115 { &caps_str[..115] } else { caps_str.as_str() };
+                    DEFAULT_FONT.draw_text(fb, 60, y, display, Color::rgb(0x6f, 0xd2, 0xc6), Color::rgb(0x10, 0x14, 0x1f));
+                }
+            }
         }
     });
 }
