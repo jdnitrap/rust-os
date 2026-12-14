@@ -100,7 +100,7 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
     }
     if virtio_gpu_init() {
         let (w, h, s) = gpu_dimensions();
-        kprintln!("[GPU] virtio-gpu: {}x{} stride={} fb={:#x}", w, h, s, gpu_fb_phys());
+        kprintln!("[GPU] {}: {}x{} stride={} fb={:#x}", gpu_backend(), w, h, s, gpu_fb_phys());
         render_init();
         spawn("render", render_loop);
         spawn("deck", deck_main);
@@ -113,7 +113,7 @@ pub extern "C" fn kernel_main(mbi: u64) -> ! {
         screenshot_init();
         kprintln!("[SCREENSHOT] screenshot tool initialized");
     } else {
-        kprintln!("[GPU] no virtio-gpu device");
+        kprintln!("[GPU] no display device found");
     }
     if virtio_blk_init() {
         kprintln!("[BLK] virtio-blk: {} sectors ({} KiB)", blk_sectors(), blk_sectors() / 2);

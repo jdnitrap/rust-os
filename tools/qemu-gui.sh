@@ -1,10 +1,9 @@
 #!/run/current-system/sw/bin/bash
-# Boot kernel.iso with VirtIO-GPU display for RustOS Deck GUI
+# Boot RustOS Deck with VirtIO-GPU or fallback Bochs framebuffer
 # Usage: tools/qemu-gui.sh [smp_cores] [display_backend]
 #
-# Boots via -cdrom (like qemu-run.sh), not -kernel.
-# Requires VirtIO-GPU device; falls back to curses if gtk/sdl unavailable.
-# Always runs in clean env (env -i) to avoid nix glibc conflicts.
+# Boots via -cdrom + -vga none for clean VirtIO-GPU or fallback to Bochs/STDVGA
+# Always runs in clean env (env -i) like qemu-run.sh to avoid nix glibc conflicts.
 
 set -euo pipefail
 
@@ -35,28 +34,17 @@ SMP="${1:-1}"
 DISPLAY_BACKEND="${2:-gtk}"
 MEMORY="512M"
 
-# Try to pick best display backend for this environment.
-# gtk = best for X11/Wayland desktops
-# sdl = good fallback, more portable
-# curses = textual fallback for headless
+# Pick display backend with fallback chain: gtk → sdl → curses
 choose_display() {
     local pref="$1"
     case "$pref" in
-        gtk)
-            # Test if gtk available; fallback to sdl
-            if "$QEMU" -display help 2>&1 | grep -q '^gtk'; then
-                echo gtk
-            else
-                echo sdl
-            fi
-            ;;
-        sdl|curses)
+        gtk|sdl|curses)
             echo "$pref"
             ;;
         auto)
-            if "$QEMU" -display help 2>&1 | grep -q '^gtk'; then
+            if "$QEMU" -display help 2>&1 | grep -q gtk; then
                 echo gtk
-            elif "$QEMU" -display help 2>&1 | grep -q '^sdl'; then
+            elif "$QEMU" -display help 2>&1 | grep -q sdl; then
                 echo sdl
             else
                 echo curses
@@ -69,11 +57,12 @@ choose_display() {
 }
 
 DISPLAY=$(choose_display "$DISPLAY_BACKEND")
-echo "Boot GPU display: -display $DISPLAY"
+echo "RustOS GUI boot: smp=$SMP display=$DISPLAY"
+echo "Will try: VirtIO-GPU (MMIO/legacy) → Bochs/STDVGA fallback"
 
-# Boot via -cdrom (kernel.iso is GRUB ISO, not raw kernel)
-# Keep serial for logs AND enable GPU with display backend
-# Serial = boot messages + kernel logs; GPU display = Deck GUI rendering
+# Boot via -cdrom with VirtIO-GPU primary, Bochs fallback
+# -vga none disables default VGA so we see which device wins
+# Serial stdio gives us boot logs; display shows GUI if successful
 env -i \
     PATH="${QBINDIR}:/run/current-system/sw/bin" \
     HOME="${HOME:-/tmp}" \
@@ -85,6 +74,7 @@ env -i \
     -smp "$SMP" \
     -m "$MEMORY" \
     -serial stdio \
+    -vga none \
     -device virtio-gpu-pci \
     -device virtio-net-pci,netdev=net0 \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \

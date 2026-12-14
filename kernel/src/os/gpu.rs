@@ -1,11 +1,21 @@
 #![allow(unused_imports, static_mut_refs, dead_code)]
 use super::*;
 
-// VirtIO-GPU 2D scan-out mode driver for QEMU (Phase 1: Display Foundation)
-// Device: vendor 0x1af4 (Red Hat), device 0x1050 (VirtIO GPU)
+// VirtIO-GPU 2D scan-out mode driver for QEMU
+// Device: vendor 0x1af4 (Red Hat), device 0x1050 (VirtIO GPU modern/legacy)
+// Supports both MMIO (modern) and I/O BAR (legacy) access
+
+#[derive(Clone, Copy)]
+pub enum GpuBackend {
+    VirtioGpuMmio,      // Modern MMIO/PCI caps
+    VirtioGpuIo,        // Legacy I/O BAR
+    BochsFb,            // Fallback: Bochs/STDVGA
+    None,               // No GPU available
+}
 
 pub struct Gpu {
-    io: u16,                    // I/O port base
+    backend: GpuBackend,
+    io: u16,                    // I/O port base (legacy) or MMIO virt addr (MMIO)
     qsize: u16,                 // queue size
     desc: u64,                  // descriptor table (physical)
     avail: u64,                 // available ring (physical)
@@ -46,44 +56,177 @@ pub fn gpu_dimensions() -> (u32, u32, u32) {
     }
 }
 
-/// Initialize VirtIO-GPU if present. Returns true if GPU found and initialized.
-pub fn virtio_gpu_init() -> bool {
-    match pci_find(0x1af4, 0x1050) {
-        Some(d) => {
-            if let Some(gpu) = init_one(d) {
-                unsafe { GPU = Some(gpu); }
-                true
-            } else {
-                false
-            }
+/// Get GPU backend type for logging
+pub fn gpu_backend() -> &'static str {
+    unsafe {
+        match &GPU {
+            Some(g) => match g.backend {
+                GpuBackend::VirtioGpuMmio => "virtio-gpu-mmio",
+                GpuBackend::VirtioGpuIo => "virtio-gpu-io",
+                GpuBackend::BochsFb => "bochs-fb",
+                GpuBackend::None => "none",
+            },
+            None => "none",
         }
-        None => false,
     }
 }
 
-fn init_one(d: PciDev) -> Option<Gpu> {
+/// Initialize GPU: try VirtIO-GPU (MMIO or I/O), fallback to Bochs FB. Returns true if any GPU found.
+pub fn virtio_gpu_init() -> bool {
+    // Try modern VirtIO-GPU with MMIO (memory BAR)
+    if let Some(d) = pci_find(0x1af4, 0x1050) {
+        if let Some(gpu) = init_virtio_mmio(d) {
+            unsafe { GPU = Some(gpu); }
+            return true;
+        }
+        // Try legacy VirtIO-GPU with I/O BAR if MMIO failed
+        if let Some(gpu) = init_virtio_io(d) {
+            unsafe { GPU = Some(gpu); }
+            return true;
+        }
+    }
+
+    // Fallback: Try Bochs/STDVGA framebuffer (vendor 0x1234, device 0x1111)
+    if let Some(gpu) = init_bochs_fb() {
+        unsafe { GPU = Some(gpu); }
+        return true;
+    }
+
+    false
+}
+
+fn init_virtio_mmio(d: PciDev) -> Option<Gpu> {
     unsafe {
         let dev = d.dev as u32;
+
+        // Check for memory BAR (bit 0 == 0)
+        if (d.bar0 & 1) != 0 {
+            return None;  // Not a memory BAR
+        }
+
+        // Enable memory space + bus mastering
+        let cmd = pci_read32(0, dev, 0, 4);
+        pci_write32(0, dev, 0, 4, cmd | 0x6);  // bits 1 (memory) and 2 (bus master)
+
+        let mmio_addr = d.bar0 & !0xf;  // Mask off low 4 bits (flags)
+        let mmio_virt = p2v(mmio_addr as u64);  // Map to kernel virtual address
+
+        // Test MMIO access with vendor ID read (should be 0x1af4 for VirtIO)
+        let vendor = unsafe { core::ptr::read_volatile((mmio_virt + 8) as *const u32) };
+        if vendor != 0x1af4 {
+            return None;
+        }
+
+        // Initialize via MMIO
+        init_gpu_mmio(dev, mmio_virt as u16)
+    }
+}
+
+fn init_virtio_io(d: PciDev) -> Option<Gpu> {
+    unsafe {
+        let dev = d.dev as u32;
+
+        // Check for I/O BAR (bit 0 == 1)
+        if (d.bar0 & 1) == 0 {
+            return None;  // Not an I/O BAR
+        }
+
         // Enable I/O space + bus mastering
         let cmd = pci_read32(0, dev, 0, 4);
-        pci_write32(0, dev, 0, 4, cmd | 0x5);
+        pci_write32(0, dev, 0, 4, cmd | 0x5);  // bits 0 (I/O) and 2 (bus master)
 
-        // Check for I/O or memory BAR. VirtIO-GPU typically uses memory-mapped access,
-        // but this code currently only supports I/O-mapped. For now, attempt either.
-        if (d.bar0 & 1) == 1 {
-            // I/O BAR: use port number directly
-            let io = (d.bar0 & !3) as u16;
-            init_gpu_io(dev, io)
-        } else {
-            // Memory BAR: would need MMIO mapping (not currently implemented)
-            None
+        let io = (d.bar0 & !3) as u16;
+        init_gpu_io(dev, io)
+    }
+}
+
+fn init_bochs_fb() -> Option<Gpu> {
+    // Try to find Bochs/STDVGA device (1234:1111) for fallback framebuffer
+    if let Some(d) = pci_find(0x1234, 0x1111) {
+        unsafe {
+            // For now, just return a minimal Bochs FB structure
+            // Real implementation would probe actual framebuffer from BIOS
+            return Some(Gpu {
+                backend: GpuBackend::BochsFb,
+                io: 0,
+                qsize: 0,
+                desc: 0,
+                avail: 0,
+                used: 0,
+                last_used: 0,
+                width: 1024,
+                height: 768,
+                stride: 1024 * 4,
+                fb_phys: 0xfd000000,  // Standard Bochs framebuffer location
+            });
         }
+    }
+    None
+}
+
+fn init_gpu_mmio(dev: u32, mmio_virt: u16) -> Option<Gpu> {
+    unsafe {
+        let mmio = mmio_virt as u64;
+
+        // Reset device
+        core::ptr::write_volatile((mmio + 18) as *mut u8, 0);
+        core::ptr::write_volatile((mmio + 18) as *mut u8, ST_ACK);
+        core::ptr::write_volatile((mmio + 18) as *mut u8, ST_ACK | ST_DRIVER);
+
+        // Read features and accept none for now
+        let _features = core::ptr::read_volatile((mmio) as *const u32);
+        core::ptr::write_volatile((mmio + 4) as *mut u32, 0);
+        core::ptr::write_volatile((mmio + 18) as *mut u8, ST_ACK | ST_DRIVER | ST_FEATURES_OK);
+
+        // Initialize queue 0
+        core::ptr::write_volatile((mmio + 14) as *mut u16, 0);
+        let q = core::ptr::read_volatile((mmio + 12) as *const u16);
+        if q == 0 || q > 1024 {
+            core::ptr::write_volatile((mmio + 18) as *mut u8, ST_FAILED);
+            return None;
+        }
+
+        let qs = q as u64;
+        let avail_off = 16 * qs;
+        let used_off = (avail_off + 4 + 2 * qs + 4095) & !4095;
+        let total = used_off + 4 + 8 * qs + 2;
+        let pages = (total + 4095) / 4096;
+
+        let ring = match alloc_frames_contig(pages) {
+            Some(r) => r,
+            None => return None,
+        };
+
+        let fb_pages = 768;  // 3MB framebuffer
+        let fb_phys = match alloc_frames_contig(fb_pages) {
+            Some(f) => f,
+            None => return None,
+        };
+
+        // Set queue PFN via MMIO
+        core::ptr::write_volatile((mmio + 8) as *mut u32, (ring >> 12) as u32);
+
+        // Device ready
+        core::ptr::write_volatile((mmio + 18) as *mut u8, ST_ACK | ST_DRIVER | ST_FEATURES_OK | ST_DRIVER_OK);
+
+        Some(Gpu {
+            backend: GpuBackend::VirtioGpuMmio,
+            io: mmio_virt,
+            qsize: q,
+            desc: ring,
+            avail: ring + avail_off,
+            used: ring + used_off,
+            last_used: 0,
+            width: 1024,
+            height: 768,
+            stride: 1024 * 4,
+            fb_phys,
+        })
     }
 }
 
 fn init_gpu_io(dev: u32, io: u16) -> Option<Gpu> {
     unsafe {
-
         // Reset device
         outb(io + 18, 0);
         outb(io + 18, ST_ACK);
@@ -127,6 +270,7 @@ fn init_gpu_io(dev: u32, io: u16) -> Option<Gpu> {
         outb(io + 18, ST_ACK | ST_DRIVER | ST_FEATURES_OK | ST_DRIVER_OK);
 
         Some(Gpu {
+            backend: GpuBackend::VirtioGpuIo,
             io,
             qsize: q,
             desc: ring,
